@@ -13,6 +13,8 @@ def rss():
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 @torch.inference_mode()
 def main():
+    torch.use_deterministic_algorithms(True)
+    torch.backends.mkldnn.enabled = False
     torch.set_num_threads(4)
     torch.set_num_interop_threads(1)
     assert torch.version.cuda is None
@@ -50,6 +52,7 @@ def main():
     if world==2: dist.barrier()
     load=time.monotonic()-start
     start=time.monotonic(); records=[]
+    trace=[]
     for i,t in enumerate(scheduler.timesteps):
         ts=time.monotonic()
         x=scheduler.scale_model_input(latents,t)
@@ -65,6 +68,7 @@ def main():
         sync=time.monotonic()-ts-compute
         latents=scheduler.step(neg+5.0*(pos-neg),t,latents).prev_sample
         assert torch.isfinite(latents).all()
+        if rank==0: trace.append(torch.stack((neg,pos,latents)).clone())
         records.append(dict(step=i+1,compute_seconds=compute,sync_seconds=sync,round_seconds=time.monotonic()-ts))
         print(rank,records[-1],flush=True)
     denoise=time.monotonic()-start
@@ -73,6 +77,7 @@ def main():
     if rank==0:
         import numpy as np
         np.save(out/"latents.npy",latents.numpy())
+        np.save(out/"trace.npy",torch.stack(trace).numpy())
         vae=AutoencoderKL.from_pretrained(MODEL,subfolder="vae",**opts).eval()
         vae.enable_tiling()
         ts=time.monotonic()
