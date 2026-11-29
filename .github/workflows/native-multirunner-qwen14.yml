@@ -51,20 +51,30 @@ jobs:
           RANK: ${{ matrix.rank }}
           PREFIX: gpucpu-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          mkdir -p results/report
+          set -euo pipefail
+          mkdir -p results/report /tmp/gpucpu-ready
+          self=$(tailscale ip -4)
+          printf '%s\n' "$RANK" > /tmp/gpucpu-ready/ready
+          python -m http.server 28899 --bind "$self" --directory /tmp/gpucpu-ready >/tmp/gpucpu-ready.log 2>&1 &
+          ready_pid=$!
+          trap 'kill "$ready_pid" 2>/dev/null || true' EXIT
+          deadline=$((SECONDS+3600))
           args=()
           for peer in 0 1 2 3 4 5 6 7; do
             ip=""
-            for attempt in $(seq 1 120); do
+            while (( SECONDS < deadline )); do
               if [ "$peer" = "$RANK" ]; then ip=$(tailscale ip -4); else
                 ip=$(tailscale status --json | jq -r --arg host "$PREFIX-$peer" '(.Peer // {}) | .[] | select(.HostName == $host) | .TailscaleIPs[] | select(contains(":") | not)' | head -n1)
               fi
-              if [ -n "$ip" ]; then break; fi
+              if [ -n "$ip" ] && [ "$(curl --noproxy '*' -fsS --connect-timeout 3 --max-time 5 "http://$ip:28899/ready" 2>/dev/null || true)" = "$peer" ]; then break; fi
+              ip=""
               sleep 2
             done
-            test -n "$ip"
+            if [ -z "$ip" ]; then echo "::error::Rank $RANK timed out waiting for prepared peer $peer"; exit 1; fi
+            echo "READY rank=$RANK peer=$peer"
             args+=("GPUCPU_NODE_$peer=$ip")
           done
+          echo 'All eight peers prepared'
           ends=$(/tmp/qwen-four plan)
           echo "ends=$ends"
           caps=(12G 12G 12G 12G 12G 12G 12G 12G)
