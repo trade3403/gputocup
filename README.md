@@ -190,3 +190,11 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - [CI 46237774372](https://github.com/trade3403/gputocup/actions/runs/46237774372): Media CPU ltx-2b = in_progress; Media CPU flux-klein = failure; Media CPU z-image = in_progress
 
 接续任务：优先检查 #14 两个 CI 的结果和失败日志；全程生成通过后核查最终图像数值与实际质量，并记录节点峰值内存和通信时间。然后继续自动分片规划器、受授权的私有网络和真实物理 LAN 测试；尚未配置私有网络，不得宣称已部署。#14 尚未合并。
+
+
+### 7 GiB 产物诊断结论（2026-11-29 07:58 UTC）
+
+[诊断 CI 46240403381](https://github.com/trade3403/gputocup/actions/runs/46240403381) 成功。原始 baseline 与不设硬上限 staged 完全一致；7 GiB capped 与两者对照均为：pixel MAE 0.0056651433/255、RMSE 0.0753937452、PSNR 70.5841 dB、最大通道误差 3/255；98.3895% 像素所有通道相等、99.4344% 通道值相等；latent MAE 3.4796183e-5，最大误差 0.0083422959。严格一致仍未通过，不能宣称无损等价。cgroup memory.max 与 memory.peak 都为 7516192768 bytes（7 GiB），swap.max=0，memory.events max=1999、oom=0、oom_kill=0，容器 ExitCode=0。进程 RSS 5.77 GiB 不等于整个 cgroup 内存峰值；实际触及硬上限，需继续降低整体内存并评估更慢的原因。capped CPU 为 AMD EPYC 7763，硬件/算子及环境差异可能影响数值，尚未确认根因。原始数据诊断无新增生图。
+- [sdxl-capped-numerical-diagnosis](https://github.com/trade3403/gputocup/actions/runs/46240403381/artifacts/15301418929)
+
+#14 完整双机生图：A 正在准备第1步请求，B 等待接收，未完成任何完整步的确认。其他线路 FLUX 修复版、Z-Image、LTX、Wan 17/81帧、C++ SDXL、DeepSeek 长输出均运行中；Qwen 两个长输出实验及 Distributed Llama 已完成。下一步先取最终输出和报告，不重复运行中的任务。
