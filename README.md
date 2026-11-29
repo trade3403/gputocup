@@ -364,3 +364,18 @@ SDXL请求尺寸第一/二轮有效往返吞吐分别487.43→596.77、494.01→
 [PR #22](https://github.com/trade3403/gputocup/pull/22)，分支 `dev/transport-round4`，基于 #21，提交 `6fce20dcc0e871842ba18f1ea217513f72466083`，Draft，5文件288行。[源码研究笔记](https://github.com/trade3403/gputocup/blob/dev/transport-round4/docs/transport-round4-upstream.md) 记录实际读取的Gloo TCP pair、Open MPI reduce、UCX endpoint源码blob标识。借鉴Gloo事件驱动I/O所有权、MPI有限未完成请求窗口、UCX基于成本的协议选择；独立Python实现，不复制上游代码，不实现实际UCX rendezvous/writev/multi-rail。
 
 新增 `engine/transport_pipeline.py`：单I/O执行线程顺序交换、1/2个不可变payload在途窗口、按接收缓冲加发送payload预算准入、基于计算/通信耗时与预算建议流水线深度，异常时停止后续交换。预算不含TLS/Python/模型/producer额外scratch；不等于进程内存硬限制。使用#21 ReuseChannel保持mTLS与SHA256；同步/异步均以hmac.compare_digest校验。CI 1KiB/8MiB/108115920 bytes合成独立SHAKE计算+echo，2轮反序，每组2预热6测量，记录wall、CPU、RSS与理论深度选择；不是实际模型计算或物理LAN，未部署生产。5项新增测试及14项原有回归。[CI 46249716354](https://github.com/trade3403/gputocup/actions/runs/46249716354) 初查in_progress，暂无性能结论。LTX、Wan17/81帧仍运行，#16严格精度失败仍待修复。下一步取CI报告，确认收益/额外内存/误差，再决定是否在真实模型中使用；多通道和无损压缩V2仍待研发。
+
+
+### #22 第四轮有界异步流水线实测完成
+
+[CI 46249716354](https://github.com/trade3403/gputocup/actions/runs/46249716354) completed/success，新增5/5测试（0.007s）及原安全/复用14/14测试（12.186s）全部通过；12组、72次正式交换及24次预热全部字节一致。[原始报告](https://github.com/trade3403/gputocup/actions/runs/46249716354/artifacts/15305402260)。
+
+每组6次独立合成SHAKE计算+TLS往返总wall（ms）：
+
+| 每方向负载 | 第1轮同步 | 第1轮异步 | 第2轮同步 | 第2轮异步 |
+|---|---:|---:|---:|---:|
+| 1 KiB | 0.876829 | 1.901325 | 0.892579 | 1.931551 |
+| 8 MiB | 365.299672 | 359.737619 | 366.335143 | 348.704168 |
+| 108115920 bytes | 4971.652977 | 4909.100914 | 4973.177849 | 5017.630205 |
+
+8MiB总wall降低约1.52%–4.81%；SDXL请求尺寸第一轮降低1.26%、第二轮增加0.89%，没有稳定提速；1KiB异步耗时约2.17倍。SDXL请求尺寸主进程峰值RSS同步236228–236268 KiB、异步341716–341932 KiB（增加约103MiB）；8MiB增加约8MiB。大包第一轮client CPU 4.139673→4.150860s，第二轮4.153697→4.212932s。合成负载下异步通信和计算争用资源，exchange累计时间变长；根因尚需分项验证。当前启发式choose_depth建议8MiB与大包都用深度2，但大包收益不稳定，不能设为默认；应加入实际成对校准、最小收益门槛及内存代价，默认同步。下一步优先研究#17无损压缩V2的低成本采样/早期拒绝、实测编解码成本，和真实activation的可压缩性；继续研究MPI/Gloo直接张量路径，不能把合成实验结论当真实模型或LAN结论。#22未合并，#16严格精度待修复；LTX、Wan17/81帧最新查询仍运行。
