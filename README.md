@@ -150,7 +150,7 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 
 ## 7. 追加接续记录 — 2026-11-29
 
-- [PR #12](https://github.com/trade3403/gputocup/pull/12) · `dev/sdxl-cross-runner-shard`：已提交真实 SDXL UNet 分片单次预测实验。A 仅加载 down/mid/embedding，B 仅加载 up/output，FP32 safetensors 传输 skip connections、embedding、context；第三独立 VM 作为完整 UNet 参考。核对不同 boot ID、SHA256、数值误差、各节点权重及峰值 RSS。[CI 46238918764](https://github.com/trade3403/gputocup/actions/runs/46238918764)。注意：仅一次真实条件去噪预测，不是完整20步生图，不是直接 TCP 或 7GiB硬限制测试；结果未验证。
+- [PR #12](https://github.com/trade3403/gputocup/pull/12) · `dev/sdxl-cross-runner-shard`：已提交真实 SDXL UNet 分片单次预测实验。A 仅加载 down/mid/embedding，B 仅加载 up/output，FP32 safetensors 传输 skip connections、embedding、context；第三独立 VM 作为完整 UNet 参考。核对不同 boot ID、SHA256、数值误差、各节点权重及峰值 RSS。[CI 46238918764](https://github.com/trade3403/gputocup/actions/runs/46238918764)。注意：仅一次真实条件去噪预测，不是完整20步生图，不是直接 TCP 或 7GiB硬限制测试；CI 四项全部成功，最大绝对误差 9.5367431640625e-7，平均绝对误差 6.909607463967404e-8，非逐位相等。
 - [PR #13](https://github.com/trade3403/gputocup/pull/13) · `dev/flux-public-vae`：FLUX 原 C++ 编译成功，下载 gated FLUX.2-dev VAE 报 HTTP 401。独立重试改用 Comfy-Org/Flux-2-Klein-4B 的公开 split_files/vae/flux2-vae.safetensors，保留 Q8 和 1024px 4步；不重复启动 #11 的 Z-Image/LTX。[CI 46238942224](https://github.com/trade3403/gputocup/actions/runs/46238942224)。兼容性待 CI 验证。
 
 本次查询快照（最新状态仍以 CI 为准）：
@@ -160,4 +160,13 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - [CI 46235439309](https://github.com/trade3403/gputocup/actions/runs/46235439309): CPU qwen-coder-15b = success; CPU deepseek-15b = in_progress; CPU qwen-coder-05b = success
 - [CI 46237774372](https://github.com/trade3403/gputocup/actions/runs/46237774372): Media CPU ltx-2b = in_progress; Media CPU flux-klein = failure; Media CPU z-image = in_progress
 
-接续优先：检查 #10/#12 的内存与误差、确认 #13 权重下载及输出；若 #12 成功，再实现完整 CFG/20步循环与授权私有网络，之后进行真实 LAN 及低内存规划器。不要把一次去噪预测当作完整图片生成。未合并 PR。
+接续优先：检查 #10 的内存与误差、确认 #13 权重下载及输出；#12 已通过，接下来实现完整 CFG/20步循环与授权私有网络，之后进行真实 LAN 及低内存规划器。不要把一次去噪预测当作完整图片生成。未合并 PR。
+
+
+### PR #12 最终实测（CI 46238918764，2026-11-29 07:41 UTC）
+
+- A：down/mid，权重 2486734080 bytes，峰值 4545076 KiB（4.33 GiB），阶段耗时 34.2925s；B：up/output，权重 2648193288 bytes，峰值 3503988 KiB（3.34 GiB），阶段耗时 29.2350s。
+- 独立参考 VM：完整 UNet，权重 5134927368 bytes，峰值 5958008 KiB（5.68 GiB），阶段耗时 60.9347s。
+- 边界 FP32 safetensors 108115920 bytes（103.11 MiB）；SHA256 和三个独立启动实例校验通过。
+- 最大绝对误差 9.5367431640625e-7，平均绝对误差 6.909607463967404e-8；allclose (rtol=1e-5, atol=1e-5) 通过，exact=false。仅一次真实条件 UNet 预测，未验证全程生图或最终像素相等。阶段耗时包含各自准备过程，不能据此宣称跨机加速。
+- 下一项 P0：完整 20 步串行 CFG 分片、真实生成图与单机基准对照；直接私有网络需要授权配置。未提交完整循环，不重复 #12。
