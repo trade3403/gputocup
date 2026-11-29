@@ -283,3 +283,10 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 ### Z-Image Turbo 6B 实测完成（2026-11-29 09:02 UTC）
 
 [CI 46237774372](https://github.com/trade3403/gputocup/actions/runs/46237774372) 的 Z-Image job 成功：stable-diffusion.cpp，1024×1024，8步，CFG1，seed42，4 CPU线程，扩散模型及 Qwen3-4B 文本编码器 Q8_0，VAE tiling。生成进程 5287.19824229s（约88分07秒），采样4714.53s，峰值子进程RSS 11252208 KiB（约10.73 GiB），总实验5312.846s。[原图和报告](https://github.com/trade3403/gputocup/actions/runs/46237774372/artifacts/15303243375)。未进行视觉验收、8GiB硬限制或分布式适配；不同模型、精度、采样及环境，不能推导普遍速度或质量优劣。无需重复此实验。最新查询 #16 direct、LTX-Video、Wan 17帧及81帧仍在运行；旧FLUX失败已由独立修复版成功解决，不重跑。
+
+
+### PR #18：Distributed Llama 固定拓扑内存准入（2026-11-29 09:18 UTC）
+
+[PR #18](https://github.com/trade3403/gputocup/pull/18)，分支 `dev/llama-resource-admission`，基于 #15，提交 `c2be1fb23c8f23fad44d00d5f4eebedac80a2260`，Draft，3文件152行。新增 `engine/llama_admission.py`、8项测试和独立轻量CI。复用 #8 Qwen3 8B Q40/Q80（revision 7b2f791eaf024e48e1289f38ffc5162672ffeb35，512上下文/64 steps）真实采样峰值 RSS：单 root 13236132 KiB，双进程 root 11328648 KiB、worker 2285016 KiB；固定角色分配，不把张量并行误作连续DAG切分。根据调用方提供的可用内存减预留，默认额外20%经验余量（非实测上界），选择不同节点、最大化最低剩余内存，拒绝不合预算的组合。
+
+[CI 46246730109](https://github.com/trade3403/gputocup/actions/runs/46246730109) success，8/8 unittest 通过，[报告](https://github.com/trade3403/gputocup/actions/runs/46246730109/artifacts/15304700362)。默认余量下 split 主/辅需求估计 13920642663 / 2807827661 bytes；两个8GiB被拒绝，8/16GiB（各预留2GiB）单测选择16主8辅；8/16/32GiB（各预留2GiB）示例选择32主16辅，4种可行候选。优先余量而非吞吐，尚不使用真实节点探测、CPU测速或网络成本。未修改/执行上游推理、未下载模型、未验证实际8GB限制或FP32精度、未实现动态权重分片。下一步分析主节点加载峰值、接入节点真实资源探测、固定版本执行器及授权网络，按同模型同精度比较。核心 #16、LTX 和 Wan 两任务在本轮初查仍运行，未重复启动；#17通信V2仍待开发，核心优先级不变。
