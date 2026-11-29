@@ -1,0 +1,104 @@
+name: SDXL CPU memory optimization
+on:
+  pull_request:
+    paths:
+      - 'experiments/sdxl_memory.py'
+      - '.github/workflows/sdxl-memory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    name: SDXL ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [baseline, chunked, staged]
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "180"
+      HF_HUB_ETAG_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU dependencies
+        run: |
+          python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy
+      - name: Record hardware and validate source
+        run: |
+          mkdir -p results
+          (lscpu; free -h; df -h .; cat /sys/fs/cgroup/memory.max || true) > results/environment.txt
+          python -m pip freeze > results/dependencies.txt
+          python -m py_compile experiments/sdxl_memory.py
+      - name: Run matched SDXL benchmark
+        env:
+          MODE: ${{ matrix.mode }}
+        run: python -u experiments/sdxl_memory.py --mode "$MODE" --chunk 256
+      - name: Save original output and resource metrics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdxl-memory-${{ matrix.mode }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 7
+  compare:
+    name: Compare image and latent differences
+    needs: benchmark
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sdxl-memory-*
+          path: comparison
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy pillow
+      - name: Report numeric differences and measured resource usage
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image
+          root=Path("comparison")
+          reports={}
+          for mode in ("baseline","chunked","staged"):
+              p=root/("sdxl-memory-"+mode)/mode
+              if (p/"report.json").is_file():
+                  reports[mode]=json.loads((p/"report.json").read_text())
+              else:
+                  reports[mode]={"status":"missing or incomplete"}
+          base=root/"sdxl-memory-baseline"/"baseline"
+          for mode in ("chunked","staged"):
+              p=root/("sdxl-memory-"+mode)/mode
+              if all((d/f).is_file() for d in (p,base) for f in ("latents.npy","sdxl-1024.png")):
+                  a,b=[np.load(d/"latents.npy",allow_pickle=False).astype(np.float64) for d in (base,p)]
+                  x,y=[np.asarray(Image.open(d/"sdxl-1024.png"),dtype=np.float64) for d in (base,p)]
+                  diff=x-y
+                  mse=float(np.mean(diff**2))
+                  reports[mode]["comparison"]={"latent_max_abs":float(np.max(abs(a-b))),
+                    "pixel_mean_abs":float(np.mean(abs(diff))),"pixel_max_abs":float(np.max(abs(diff))),
+                    "pixel_exact":bool(np.array_equal(x,y)),
+                    "psnr_db":None if mse==0 else float(20*np.log10(255/np.sqrt(mse)))}
+          Path("comparison-report.json").write_text(json.dumps(reports,indent=2))
+          print(json.dumps(reports,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdxl-memory-comparison
+          path: comparison-report.json
+          retention-days: 7
