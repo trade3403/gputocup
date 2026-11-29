@@ -1,4 +1,4 @@
-name: Native GPT2 LAN endpoint smoke
+name: Native GPT2 isolated LAN simulation
 on:
   pull_request:
     paths:
@@ -50,20 +50,49 @@ jobs:
           /tmp/calibrate 12884901888 worker >results/full/c.txt
           ends=$(/tmp/multinode plan results/full/a.txt results/full/b.txt results/full/c.txt results/full/link.txt)
           echo "ends=$ends"
-          export PIPELINE_MODE=fused
-          export GPUCPU_NODE_0=127.0.0.2 GPUCPU_NODE_1=127.0.0.3 GPUCPU_NODE_2=127.0.0.4
-          pids=""
-          trap 'kill $pids 2>/dev/null || true' EXIT
-          for rank in 2 1; do
-            /usr/bin/time -v timeout 120 /tmp/multinode "$rank" $ends >results/full/node-$rank.txt 2>&1 &
-            pid=$!
-            pids="$pids $pid"
-            for i in $(seq 1 100); do grep -q '^ready$' results/full/node-$rank.txt && break; sleep .2; done
-            grep -q '^ready$' results/full/node-$rank.txt
+          sudo ip link add gpubr type bridge
+          sudo ip link set gpubr up
+          sudo bash -c 'set -e
+            for rank in 0 1 2; do
+              ip netns add gpu$rank
+              ip link add vgpu$rank type veth peer name eth0 netns gpu$rank
+              ip link set vgpu$rank master gpubr
+              ip link set vgpu$rank up
+              ip -n gpu$rank addr add 10.203.0.$((rank+10))/24 dev eth0
+              ip -n gpu$rank link set eth0 up
+              ip -n gpu$rank link set lo up
+            done' || exit 1
+          trap 'for rank in 0 1 2; do sudo ip netns del gpu$rank || true; done; sudo ip link del gpubr || true' EXIT
+          for rate in 100mbit 1gbit; do
+            for rank in 0 1 2; do
+              sudo ip netns exec gpu$rank tc qdisc replace dev eth0 root netem delay 0.25ms rate "$rate"
+            done
+            pids=""
+            for rank in 2 1 0; do
+              caps=(4G 8G 16G)
+              sudo systemd-run --quiet --wait --pipe --collect --unit="gpucpu-$rate-$rank" -p "MemoryMax=${caps[$rank]}" -p MemorySwapMax=0 -p WorkingDirectory="$PWD" /usr/sbin/ip netns exec "gpu$rank" /usr/bin/env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PIPELINE_MODE=fused GPUCPU_AUTHENTICATED_VPN=1 GPUCPU_NODE_0=10.203.0.10 GPUCPU_NODE_1=10.203.0.11 GPUCPU_NODE_2=10.203.0.12 /usr/bin/time -v timeout 120 /tmp/multinode "$rank" $ends >"results/full/$rate-node-$rank.txt" 2>&1 &
+              pids="$pids $!"
+              if [ "$rank" != 0 ]; then
+                for i in $(seq 1 150); do grep -q '^ready
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpt2-lan-smoke-report
+          path: results/full/*.txt
+ "results/full/$rate-node-$rank.txt" && break; sleep .2; done
+                grep -q '^ready
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpt2-lan-smoke-report
+          path: results/full/*.txt
+ "results/full/$rate-node-$rank.txt"
+              fi
+            done
+            for pid in $pids; do wait "$pid"; done
+            cat results/full/"$rate"-node-*.txt
+            grep -q 'matched_tokens=5' "results/full/$rate-node-0.txt"
           done
-          /usr/bin/time -v timeout 120 /tmp/multinode 0 $ends >results/full/node-0.txt 2>&1
-          for pid in $pids; do wait "$pid"; done
-          cat results/full/node-*.txt
           cat results/full/baseline.txt
       - uses: actions/upload-artifact@v4
         if: always()
