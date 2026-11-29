@@ -696,3 +696,7 @@ PR #48 run 46261931584 passed native and ASan/UBSan 10000 synthetic profiles eac
 
 ### Measured partition verified; memory budget and linear planner
 PR #49 run 46262465746 success artifact 15311215335. Selected 5+7; predicted prefill/decode 60.4982/20.0339 ms, actual 67.1352 ms/39.6457 tok/s, single hybrid 40.1819/40.9858 tok/s. RSS client/server 300696/201876 KiB, max error 0.000396729, 5 tokens matched. New dev/native-partition-budget O(L) planner, Linux MemAvailable/root cgroup v2 headroom and 32 MiB reserve, full replay pending. Reserve heuristic, not hard RSS enforcement; loopback only.
+
+
+### Stage 6 verified; stage 7 network calibration
+PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selected 3+9, 23.4457 tok/s vs hybrid 23.7987/23.7865, RSS max 257576 vs 495440 KiB, five tokens matched, max error 0.000350952. Stage 7 dev/native-network-calibration measures TCP activation frame RTT and effective throughput and feeds phase-specific costs into planner. Loopback only; CI pending. Next fixed stages: N-node scheduling, real LAN replay, large-model acceptance.
