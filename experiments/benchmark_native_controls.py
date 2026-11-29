@@ -6,7 +6,7 @@ import random
 import sys
 import tempfile
 from experiments.benchmark_transport_security_cost import pair,SIZES
-from experiments.benchmark_transport_round2 import run_gloo
+from experiments.benchmark_transport_round2 import run_gloo, SIZES as GLOO_SIZES
 def main():
     mode=sys.argv[1]
     trial=int(sys.argv[2])
@@ -14,7 +14,7 @@ def main():
     with tempfile.TemporaryDirectory() as root:
         if mode=="gloo":
             rng=random.Random(42)
-            for row in run_gloo(ctx,str(Path(root,"store")),[rng.randbytes(n) for n in SIZES]):
+            for row in run_gloo(ctx,str(Path(root,"store")),[rng.randbytes(n) for n in GLOO_SIZES]):
                 print(json.dumps(dict(row,trial=trial)),flush=True)
         elif mode=="python":
             for n in SIZES:
