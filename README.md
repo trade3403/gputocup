@@ -229,3 +229,14 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 每步请求 216231840 bytes、响应 524456 bytes；20步总请求 4324636800 bytes、总响应 10489120 bytes。主节点生成耗时约26分15秒，峰值约5.28 GiB；辅节点约3.38 GiB。Artifacts 中转、非直接 LAN、未施加双机7 GiB硬上限；各节点进程峰值不等于系统内存，未取得跨机加速。原图/报告 [主节点产物](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15302547333)、[辅节点报告](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15303025354)、[严格精度对照](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15302477812)。
 
 接续 P0：完整跨 VM 验证已通过，不重复该固定实验；下一步实现有界、受认证的直接张量传输及自动分片规划器，并测量实际 LAN 延迟、吞吐、内存及画质；网络授权尚未配置。可研究将高带宽 skip connections 留在同一节点以减少跨机通信。其他线路 Wan 17/81帧、LTX、Z-Image 仍运行中；FLUX修复版、C++ SDXL、三个长文本编程模型已结束。PR #14 未合并。
+
+
+### P0 算法研发：自适应 CPU 分片规划与直接通信（2026-11-29）
+
+[PR #15](https://github.com/trade3403/gputocup/pull/15)，分支 `dev/adaptive-cpu-planner`，提交 `aeb5df9703d6b8eb9b9152e27053842726bcefa9`，待CI审查。
+- `engine/cpu_planner.py`：在最多16个可执行阶段、6个异构节点范围内搜索连续 DAG 切分及节点排列；内存预算=节点容量-预留，规划上界含驻留权重、最大阶段scratch及所有关联张量；方向性网络成本含跳跃连接，优化串行延迟并以估算瓶颈服务时间作为次级目标。支持拒绝不可行方案、闲置节点。仅估算，未绑定实际模型执行器，未实现动态重调度或真实并行加速。
+- `engine/tensor_transport.py`：TLS 1.3 双向CA证书验证、直连TCP、256MiB帧/256帧上限、帧期限、顺序与SHA256校验、禁止pickle。只用于授权私有网络；需配置专用CA、证书、网络，尚无真实LAN部署。原始bytes无损，无压缩，接收端仍需检查safetensors模式。
+- `tests/test_adaptive_engine.py`：4个规划测试（四节点内存约束、可选最快节点、跳跃连接成本、方向性网络），5个传输测试（独立本地进程往返、超限、错序、摘要错误、缺客户端证书拒绝）；合成数据与loopback，非物理多机。CI 不下载模型，保留测试日志及8/16/32GiB示例规划。
+- [Adaptive CPU planning and direct transport](https://github.com/trade3403/gputocup/actions/runs/46244214138)：completed / success
+
+下一步：CI通过后采集真实SDXL各阶段权重、scratch峰值和耗时，接入 #14 模型执行器，进行真实直接TCP两进程验证，再用已授权物理LAN验证；进一步探索CFG正负分支并行及降低skip传输量。当前没有证明真实LAN或加速，不重复 #14 已通过的固定中转生图。PR #15未合并。
