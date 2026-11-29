@@ -312,3 +312,10 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 | 32 MiB | 15.896845–18.058396 | 130.217028–135.322044 |
 
 8MiB有效往返负载吞吐 Gloo 4490.54–5573.56 MiB/s，自主538.23–552.10 MiB/s。Gloo明显快，但本地loopback、接收缓冲预分配、没有等价TLS和帧SHA256；自主包含上述成本，不能归结为相同安全条件下算法差距或真实LAN带宽。1KiB约82ms异常稳定，优先检查 TCP_NODELAY/Nagle、延迟ACK、header/payload分次写入及TLS记录开销，做独立A/B定位，不预断根因。大包进一步拆分分配/复制/哈希/TLS成本。#19仍为Draft。当前 #16 精度验收失败待修复，LTX和Wan 17/81帧仍运行；#17/#18通过。不重复启动视频任务。
+
+
+### PR #20：第二轮通信竞争与TLS小包延迟定位（2026-11-29）
+
+[PR #20](https://github.com/trade3403/gputocup/pull/20)，分支 `dev/transport-round2`，基于 #19，提交 `05846a14117960b45962ab39286fcad85f6daf7c`，Draft，3文件278行。新增 `experiments/benchmark_transport_round2.py`、`experiments/benchmark_mpi_transport.c` 和独立workflow。五组：Gloo、原始mTLS（明确关闭TCP_NODELAY）、优化mTLS（两端启用TCP_NODELAY）、Open MPI OB1 TCP、MPI UCX PML TCP。1KiB/1MiB/8MiB/32MiB，2预热5测量，两轮组内反序；全部往返必须字节一致。TLS A/B保留认证、加密、SHA256与原始Channel分配，不修改生产代码；MPI/UCX强制TCP loopback，不使用共享内存捷径，若UCX PML不可用则明确失败，不默默回退。MPI/UCX是C预分配buffer及另一确定性随机字节发生器，与Python/Gloo比较存在实现差异；未做安全等价、CPU占用/RSS、物理LAN或真实模型端到端验证。本轮不下载模型。
+
+[CI 46248723437](https://github.com/trade3403/gputocup/actions/runs/46248723437) 最新查询 in_progress，安装CPU/MPI环境中，暂无结果。#16严格精度验收仍失败待定位；LTX与Wan 17/81帧初查仍运行，不重跑。下一步读取#20实测结果，若NODELAY有效则独立回归后接入安全通信，再研究Gloo低复制适配、真实资源探测、同配置SDXL精度定位；MPI/UCX仅作候选，不提前选定生产后端。
