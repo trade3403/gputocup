@@ -1,0 +1,56 @@
+name: Native C++ tensor phase 7 transpose pack
+on:
+  pull_request:
+    paths:
+      - 'engine/native/fp32_transpose_pack.hpp'
+      - 'tests/test_native_transpose_pack.cpp'
+      - 'experiments/benchmark_native_transpose_pack.cpp'
+      - '.github/workflows/native-transpose-pack.yml'
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Native scalar fallback and sanitizer checks
+        run: |
+          set -euo pipefail
+          mkdir -p results/packed
+          lscpu > results/packed/cpu.txt
+          g++ --version > results/packed/compiler.txt
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math tests/test_native_transpose_pack.cpp -o /tmp/packed-test
+          /tmp/packed-test
+          g++ -std=c++17 -O2 -march=x86-64 -ffp-contract=off -fno-fast-math tests/test_native_transpose_pack.cpp -o /tmp/packed-scalar
+          /tmp/packed-scalar
+          g++ -std=c++17 -O1 -march=native -g -ffp-contract=off -fno-fast-math -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie tests/test_native_transpose_pack.cpp -o /tmp/packed-san
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 /tmp/packed-san
+      - name: Build matched OpenBLAS benchmark
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libopenblas-pthread-dev
+          dpkg-query -W libopenblas-pthread-dev > results/packed/openblas-version.txt
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/benchmark_native_transpose_pack.cpp -lopenblas -o /tmp/packed-bench
+          objdump -d -C /tmp/packed-bench > results/packed/disassembly.txt
+      - name: Matched one-thread OpenBLAS and native replay
+        run: |
+          set -euo pipefail
+          {
+            for shape in decode text spatial wide ragged; do
+              for mode in stream reuse transpose small openblas; do timeout 120s /tmp/packed-bench "$mode" "$shape" 1; done
+              for mode in openblas small transpose reuse stream; do timeout 120s /tmp/packed-bench "$mode" "$shape" 2; done
+            done
+          } | tee results/packed/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-transpose-pack-results
+          path: results/packed/
+          retention-days: 7
