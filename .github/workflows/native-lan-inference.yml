@@ -74,23 +74,8 @@ jobs:
               sudo systemd-run --quiet --wait --pipe --collect --unit="gpucpu-$rate-$rank" -p "MemoryMax=${caps[$rank]}" -p MemorySwapMax=0 -p WorkingDirectory="$PWD" /usr/sbin/ip netns exec "gpu$rank" /usr/bin/env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 PIPELINE_MODE=fused GPUCPU_AUTHENTICATED_VPN=1 GPUCPU_NODE_0=10.203.0.10 GPUCPU_NODE_1=10.203.0.11 GPUCPU_NODE_2=10.203.0.12 /usr/bin/time -v timeout 120 /tmp/multinode "$rank" $ends >"results/full/$rate-node-$rank.txt" 2>&1 &
               pids="$pids $!"
               if [ "$rank" != 0 ]; then
-                for i in $(seq 1 150); do grep -q '^ready"results/full/$rate-node-$rank.txt" && break; sleep .2; done
-                grep -q '^ready "results/full/$rate-node-$rank.txt"
-              fi
-            done
-            for pid in $pids; do wait "$pid"; done
-            cat results/full/"$rate"-node-*.txt
-            grep -q 'matched_tokens=5' "results/full/$rate-node-0.txt"
-          done
-          cat results/full/baseline.txt "results/full/$rate-node-$rank.txt" && break; sleep .2; done
-                grep -q '^ready"results/full/$rate-node-$rank.txt"
-              fi
-            done
-            for pid in $pids; do wait "$pid"; done
-            cat results/full/"$rate"-node-*.txt
-            grep -q 'matched_tokens=5' "results/full/$rate-node-0.txt"
-          done
-          cat results/full/baseline.txt "results/full/$rate-node-$rank.txt"
+                for i in $(seq 1 150); do grep -qx ready "results/full/$rate-node-$rank.txt" && break; sleep .2; done
+                grep -qx ready "results/full/$rate-node-$rank.txt"
               fi
             done
             for pid in $pids; do wait "$pid"; done
