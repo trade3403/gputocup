@@ -692,3 +692,7 @@ PR #47 run 46261000449 success artifact 15310530185. Mean decode single hybrid/2
 
 ### Planner verified; measured calibration prototype
 PR #48 run 46261931584 passed native and ASan/UBSan 10000 synthetic profiles each. New dev/native-partition-calibration measures real GPT2 per-layer prefill/decode and coordinator projection with synthetic activations; selects decode split using supplied 300000000-byte payload budgets and runs existing loopback pipeline. No automatic RAM discovery, network calibration, hard RSS cap or linear planner yet. CI pending.
+
+
+### Measured partition verified; memory budget and linear planner
+PR #49 run 46262465746 success artifact 15311215335. Selected 5+7; predicted prefill/decode 60.4982/20.0339 ms, actual 67.1352 ms/39.6457 tok/s, single hybrid 40.1819/40.9858 tok/s. RSS client/server 300696/201876 KiB, max error 0.000396729, 5 tokens matched. New dev/native-partition-budget O(L) planner, Linux MemAvailable/root cgroup v2 headroom and 32 MiB reserve, full replay pending. Reserve heuristic, not hard RSS enforcement; loopback only.
