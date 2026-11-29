@@ -1,0 +1,36 @@
+name: CPU distributed smoke
+on:
+  pull_request:
+  push:
+    branches: [dev/cpu-cluster-mvp]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cpu-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      OMP_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      CUDA_VISIBLE_DEVICES: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU PyTorch
+        run: python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+      - name: Record runner environment
+        run: |
+          lscpu
+          free -h
+          python -c 'import torch; assert torch.version.cuda is None; print(torch.__version__)'
+      - name: Two CPU ranks over Gloo
+        run: torchrun --standalone --nproc-per-node=2 experiments/cpu_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpu-smoke-benchmark
+          path: benchmark.json
+          if-no-files-found: error
+          retention-days: 7
