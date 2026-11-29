@@ -262,3 +262,19 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - #16 [CI 46244582393](https://github.com/trade3403/gputocup/actions/runs/46244582393) 最新查询 direct=in_progress，已完成环境安装，正在执行20步直接流水线；严格验收未执行。#15/#16仍为Draft，未合并。
 - #11 [CI 46237774372](https://github.com/trade3403/gputocup/actions/runs/46237774372)：Z-Image 与 LTX仍运行中，旧FLUX失败（已有独立修复成功 #13，不重跑）。#5 [CI 46236786388](https://github.com/trade3403/gputocup/actions/runs/46236786388)：Wan 17/81帧仍运行中。
 - 接续优先：查 #16 最终报告与严格验收，若失败按日志修复；若成功做同一主机/线程/模型串行与流水线A/B。检查 #17 轻量CI和真实报告；再设计自适应跳过不可压缩块试验、实际activation成本评估、消息级流控，以及V2真实节点资源探测。未配置物理LAN。
+
+
+#### #17 实际CI结果
+
+[CI 46245351442](https://github.com/trade3403/gputocup/actions/runs/46245351442) 已完成 success，8/8 unittest 通过（0.084s），12组合成数据测试全部字节完全相同。报告 [lossless-codec-results](https://github.com/trade3403/gputocup/actions/runs/46245351442/artifacts/15303841792)。每组8次1MiB，本地实际编解码耗时加假设链路传输时间，非真实网络实测；对照仅原始网络估计，不含原始协议CPU成本。
+
+| 数据 | 假设链路 | 编码后/原始字节 | 原始网络估计 s | 编解码+网络估计 s |
+|---|---|---:|---:|---:|
+| zero FP32 | 100Mbps | 0.4422% | 0.671089 | 0.031987 |
+| sparse FP32 | 100Mbps | 15.1679% | 0.671089 | 0.170055 |
+| Gaussian FP32 | 100Mbps | 100.0039% | 0.671089 | 0.942836 |
+| random bytes | 100Mbps | 100.0039% | 0.671089 | 0.864639 |
+| zero FP32 | 1Gbps | 0.4422% | 0.067109 | 0.028746 |
+| Gaussian FP32 | 1Gbps | 100.0039% | 0.067109 | 0.335002 |
+
+10Gbps假设下所有数据均回退raw，但已付出压缩试算成本。实际结论：稀疏/重复数据可能受益，普通高斯FP32与不可压缩字节的压缩试算显著拖慢，现版本不可直接作为生产默认。下一步需要在试算前使用低成本采样/历史每张量统计跳过不利压缩，测真实activation与有界消息传输协议，继续严格精度对照。未测真实SDXL减流量与实际LAN性能，不宣称加速。#17未合并。
