@@ -357,3 +357,10 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 | 108115920 bytes | 417.426884–423.064398 | 339.447609–345.553639 |
 
 SDXL请求尺寸第一/二轮有效往返吞吐分别487.43→596.77、494.01→607.50 MiB/s（约22.4%–23.0%提升，RTT约18.3%–18.7%降低）。32MiB同样稳定改善，8MiB及以下未见稳定提速。108115920 bytes主进程峰值RSS约230MiB、辅约127MiB，分配/复用差异很小；无峰值内存下降证据。第一轮该尺寸主/辅进程CPU时间（含7次往返、预热与校验）分别1.851/1.771s→2.663/1.490s，第二轮1.822/1.725s→2.650/1.439s；复用主进程CPU增加，比较受 memoryview 与 bytearray 相等性校验实现不同影响，不能据此断言协议本身CPU成本增加或减少。后续统一校验路径、单独记录传输及校验CPU、测有界异步/双缓冲及真实activation，保留认证与完整性，不提前设为默认。仅本地合成负载；不是物理LAN、实际SDXL提速或内核零复制。#21仍未合并，#16严格精度验收待修复；LTX、Wan17/81帧最新查询仍运行。
+
+
+### PR #22：第四轮通信优化：开源机制参考与有界异步流水线（2026-11-29）
+
+[PR #22](https://github.com/trade3403/gputocup/pull/22)，分支 `dev/transport-round4`，基于 #21，提交 `6fce20dcc0e871842ba18f1ea217513f72466083`，Draft，5文件288行。[源码研究笔记](https://github.com/trade3403/gputocup/blob/dev/transport-round4/docs/transport-round4-upstream.md) 记录实际读取的Gloo TCP pair、Open MPI reduce、UCX endpoint源码blob标识。借鉴Gloo事件驱动I/O所有权、MPI有限未完成请求窗口、UCX基于成本的协议选择；独立Python实现，不复制上游代码，不实现实际UCX rendezvous/writev/multi-rail。
+
+新增 `engine/transport_pipeline.py`：单I/O执行线程顺序交换、1/2个不可变payload在途窗口、按接收缓冲加发送payload预算准入、基于计算/通信耗时与预算建议流水线深度，异常时停止后续交换。预算不含TLS/Python/模型/producer额外scratch；不等于进程内存硬限制。使用#21 ReuseChannel保持mTLS与SHA256；同步/异步均以hmac.compare_digest校验。CI 1KiB/8MiB/108115920 bytes合成独立SHAKE计算+echo，2轮反序，每组2预热6测量，记录wall、CPU、RSS与理论深度选择；不是实际模型计算或物理LAN，未部署生产。5项新增测试及14项原有回归。[CI 46249716354](https://github.com/trade3403/gputocup/actions/runs/46249716354) 初查in_progress，暂无性能结论。LTX、Wan17/81帧仍运行，#16严格精度失败仍待修复。下一步取CI报告，确认收益/额外内存/误差，再决定是否在真实模型中使用；多通道和无损压缩V2仍待研发。
