@@ -1,0 +1,21 @@
+name: Native partition planner
+on:
+  pull_request:
+    paths:
+      - 'engine/native/partition_planner.hpp'
+      - 'experiments/test_partition_planner.cpp'
+      - '.github/workflows/native-partition-planner.yml'
+permissions:
+  contents: read
+jobs:
+  planner:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          g++ -std=c++17 -O3 -Wall -Wextra experiments/test_partition_planner.cpp -o /tmp/planner
+          /tmp/planner
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie experiments/test_partition_planner.cpp -o /tmp/planner-san
+          /tmp/planner-san
