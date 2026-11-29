@@ -668,3 +668,7 @@ PR #40 CI 46258893994 both jobs success; PR #41 CI 46259000122 success, artifact
 
 ### GPT2 block verified and KV cache candidate
 PR #42 run 46259254539 success, artifact 15309461667. Native median ms (strict/OpenBLAS): 1 token 1.08138/3.19283; 4 tokens 7.45188/3.70767; 16 tokens 28.7234/6.20947. All tolerance checks and sanitizers passed; single run/order, not stable dispatch proof. New dev/native-gpt2-cache branch adds bounded FP32 cache and candidate strict for one token/OpenBLAS otherwise, real block replay chunks 1/4/16, capacity/reset tests. Cache storage 6144 bytes/token/layer, no quantization; no full model or distributed validation. CI pending.
+
+
+### KV cache verified; full native GPT2 model
+PR #43 run 46259464582 success artifact 15309755535. 16 total tokens, chunks 1/4/16, strict ms 17.78/54.05/53.96, OpenBLAS 45.20/13.19/5.54, candidate hybrid 17.43/13.66/5.37. All tolerance and sanitizer checks passed; single round, no mixed chunk switching within same session. New dev/native-gpt2-model branch: all 12 layers, tied embedding logits, per-layer KV cache, real pinned weights, 5 greedy generated tokens with full vocabulary reference, two reversed trials, sanitizer. No tokenizer, sampling, LAN or production dispatch calibration. CI pending.
