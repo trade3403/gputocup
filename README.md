@@ -566,3 +566,9 @@ arena每组8次图执行仅一次实际分配，fresh48次、pool4–5次；混�
 | 17×257×513 | 1.882112/1.880609 | .246610/.247401 | .247311/.248574 | .094767/.094386 | .166891/.166812 |
 
 自主分块相对直接计算在多行矩阵约7.5–9.1倍，但所有五形状均落后两开源库；自适应较固定64×64无稳定收益，文本图甚至退化。小M回退顺序点积是主要瓶颈（约10.4倍落后GGML）。wide自主adaptive约20.21 GFLOPS，OpenBLAS88.14、GGML31.74；第一轮RSS 16176/16820/17680 KiB，包含参考数组与库初始化等，非精确算法内存对照。自主显式scratch 0/16/64KiB（direct/fixed/adaptive多行），库报告0仅表示未计内部工作区。wide最大FP64绝对误差自主1.9522e-5、OpenBLAS6.6245e-6、GGML2.0758e-6，开源更接近FP64但未逐位等于顺序FP32，不是精度下降。下一步严格累加模式优先开发跨独立输出列的SIMD寄存器微内核与小M专用分块，固定块作为基线；另可独立研究保持FP32但改变归约/FMA的数值容限模式，未经完整模型验收不替换严格模式。仍Draft、未集成真实模型/内存池/异步；不宣称胜过开源。
+
+
+### PR #33：C++张量阶段2——底层SIMD寄存器微内核（2026-11-29）
+
+[PR #33](https://github.com/trade3403/gputocup/pull/33)，分支 `dev/native-fp32-register-kernel`，基于 #32，首提交 `44edade22f8a93e4b9d1108acce282b1103a2b0d`，Draft，6文件410行。实际读取 GGML `src/ggml-cpu/vec.cpp` blob 9ff7335b8f7ba6cacd11dfe2cfbcbba384541ca2 (11–132)，`simd-mappings.h` blob d3d00bf6f71728a80d7c089ce690d0ef680586e6 (602–651)，OpenBLAS `kernel/x86_64/sgemm_kernel_16x4_haswell.S` blob 76ea12fee7d1bf4dd5df6c157ce03d60ee25239b (158–215) 与 `sgemm_kernel_16x4_skylakex.S` blob f7da782c3bcf50b6e151f581c16e7942bcdb04cb (155–177)；独立实现 C++17 AVX2 4×16 / AVX512 4×32寄存器块，8×8权重分块转置、64×64面板16KiB工作区，K面板完成才写回，标量尾部。严格模式保留K升序、禁止FMA收缩；独立实验模式显式FP32 FMA及小M多向量归约，非逐位顺序一致，未经真实模型验收不得替代严格模式。编译期ISA而非运行期调度，普通x86-64单独编译回退。160组随机形状、两宽度三块、ASan/UBSan；同Runner单线程五形状，V1 fixed/adaptive、strict/fused 256/512（CPU支持才测试）、原生GGML/OpenBLAS同版本、2预热5计时两轮反序最多400次正式计时。显式scratch不计库内部，RSS含参考及库开销。
+首次[CI 46255527553](https://github.com/trade3403/gputocup/actions/runs/46255527553) failure：正常native/portable测试通过，ASan在 `reduced_dot<Vec512>` SEGV，性能对照被跳过。修复提交 `70e10594225e667ccef38e5f7144a4ca1962be02`，移除归约栈临时数组，采用寄存器水平归约并显式对齐微内核数组，保留所有sanitizer及误差门槛；根因尚未完全证实。修复后[CI 46255608649](https://github.com/trade3403/gputocup/actions/runs/46255608649) in_progress/pending。 无真实模型、多线程、运行期CPU分派、内存池或异步集成，不预设性能超过开源。
