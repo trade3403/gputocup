@@ -1,0 +1,46 @@
+name: Native C++ tensor phase 5 assembly isolation
+on:
+  pull_request:
+    paths:
+      - 'engine/native/fp32_kernel_isolation.hpp'
+      - 'tests/test_native_kernel_isolation.cpp'
+      - 'experiments/benchmark_native_kernel_isolation.cpp'
+      - '.github/workflows/native-kernel-isolation.yml'
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and verify strict and fused assembly
+        run: |
+          set -euo pipefail
+          mkdir -p results/isolation
+          lscpu > results/isolation/cpu.txt
+          grep -qw avx2 /proc/cpuinfo
+          grep -qw fma /proc/cpuinfo
+          g++ -std=c++17 -O3 -mavx2 -mfma -ffp-contract=off -fno-fast-math tests/test_native_kernel_isolation.cpp -o /tmp/iso-test
+          /tmp/iso-test
+          g++ -std=c++17 -O1 -mavx2 -mfma -ffp-contract=off -fno-fast-math -fsanitize=address,undefined -fno-pie -no-pie tests/test_native_kernel_isolation.cpp -o /tmp/iso-san
+          /tmp/iso-san
+      - name: Compare assembly and compiler kernels
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          g++ -std=c++17 -O3 -mavx2 -mfma -ffp-contract=off -fno-fast-math experiments/benchmark_native_kernel_isolation.cpp -lopenblas -o /tmp/iso-bench
+          objdump -d -C /tmp/iso-bench > results/isolation/disassembly.txt
+          for shape in decode text spatial wide ragged; do
+            for mode in cpp asm cppf asmf openblas; do /tmp/iso-bench "$mode" "$shape" 1; done
+            for mode in openblas asmf cppf asm cpp; do /tmp/iso-bench "$mode" "$shape" 2; done
+          done | tee results/isolation/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-kernel-isolation
+          path: results/isolation/
