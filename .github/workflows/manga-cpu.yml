@@ -1,0 +1,59 @@
+name: Manga HD and video CPU experiments
+on:
+  pull_request:
+    paths:
+      - 'experiments/manga_cpu.py'
+      - 'experiments/wan_cpu.py'
+      - '.github/workflows/manga-cpu.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    name: CPU ${{ matrix.experiment }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        experiment: [sdxl, character, wan]
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "180"
+      HF_HUB_ETAG_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only dependencies
+        run: |
+          python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy imageio imageio-ffmpeg
+      - name: Record environment
+        run: |
+          mkdir -p results
+          (lscpu; free -h; df -h .; cat /sys/fs/cgroup/memory.max || true) | tee results/environment.txt
+          python -m pip freeze > results/dependencies.txt
+          python -m py_compile experiments/manga_cpu.py experiments/wan_cpu.py
+          python -c 'import torch; assert torch.version.cuda is None'
+      - name: Run model benchmark
+        env:
+          EXPERIMENT: ${{ matrix.experiment }}
+        run: |
+          if [ "$EXPERIMENT" = "wan" ]; then
+            python -u experiments/wan_cpu.py
+          else
+            python -u experiments/manga_cpu.py "$EXPERIMENT" --steps 20
+          fi
+      - name: Upload original outputs and measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: manga-cpu-${{ matrix.experiment }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 7
