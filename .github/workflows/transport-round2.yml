@@ -1,0 +1,57 @@
+name: Transport round 2 TLS tuning and MPI UCX
+on:
+  pull_request:
+    paths:
+      - 'experiments/benchmark_transport_round2.py'
+      - 'experiments/benchmark_mpi_transport.c'
+      - '.github/workflows/transport-round2.yml'
+permissions:
+  contents: read
+env:
+  CUDA_VISIBLE_DEVICES: ""
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU and MPI runtimes
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends openmpi-bin libopenmpi-dev libucx0
+          mkdir -p results/transport2
+          lscpu > results/transport2/cpu.txt
+          ompi_info --all > results/transport2/ompi-info.txt
+          dpkg-query -W openmpi-bin libopenmpi-dev libucx0 > results/transport2/versions.txt
+          mpicc -O2 -Wall -Wextra experiments/benchmark_mpi_transport.c -o /tmp/mpi-pingpong
+      - name: Gloo and matched TLS NODELAY A/B
+        run: |
+          set -o pipefail
+          python -m experiments.benchmark_transport_round2 | tee results/transport2/tls-gloo.json
+      - name: MPI TCP and explicit UCX TCP transport
+        run: |
+          set -euo pipefail
+          mpi() { timeout 90s mpirun -np 2 --bind-to none --mca pml ob1 --mca btl self,tcp --mca btl_tcp_if_include lo /tmp/mpi-pingpong MPI_TCP "$1"; }
+          ucx() { timeout 90s env UCX_TLS=tcp,self UCX_NET_DEVICES=lo mpirun -np 2 --bind-to none --mca pml ucx --mca pml_ucx_tls any --mca pml_ucx_devices any /tmp/mpi-pingpong MPI_UCX_TCP "$1"; }
+          mpi 1 | tee results/transport2/mpi.jsonl
+          if ! grep -q 'MCA pml: ucx' results/transport2/ompi-info.txt; then
+            echo "UCX PML not installed; no UCX measurement" | tee results/transport2/ucx-unavailable.txt
+            exit 1
+          fi
+          ucx 1 | tee results/transport2/ucx.jsonl
+          ucx 2 | tee -a results/transport2/ucx.jsonl
+          mpi 2 | tee -a results/transport2/mpi.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transport-round2-results
+          path: results/transport2/
+          retention-days: 7
