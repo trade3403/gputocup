@@ -24,9 +24,7 @@ jobs:
       CUDA_VISIBLE_DEVICES: ""
       OMP_NUM_THREADS: "4"
       MKL_NUM_THREADS: "4"
-      MKL_CBWR: "AVX2"
-      ONEDNN_MAX_CPU_ISA: "AVX2"
-      DNNL_MAX_CPU_ISA: "AVX2"
+      MKL_CBWR: "COMPATIBLE"
       WORLD_SIZE: ${{ matrix.world }}
       RANK: ${{ matrix.rank }}
       PREFIX: cfg-${{ github.run_id }}-${{ github.run_attempt }}
@@ -95,6 +93,9 @@ jobs:
               print("step",i["step"],"compute_rank0",i["compute_seconds"],"compute_rank1",j["compute_seconds"],"imbalance",abs(i["compute_seconds"]-j["compute_seconds"]),"sync_residual_estimate",max(0,max(i["round_seconds"],j["round_seconds"])-max(i["compute_seconds"],j["compute_seconds"])))
           print("denoise_speedup",s["denoise_seconds"]/t["denoise_seconds"])
           print("latent_max_abs",np.max(np.abs(x-y)),"pixel_mae",np.mean(np.abs(u-v)))
+          p,q=[np.load(z/"trace.npy") for z in (a,b)]
+          for i,d in enumerate(np.abs(p-q)):
+              print("trace_step",i+1,"negative_positive_latent_max_abs",d.reshape(3,-1).max(axis=1).tolist())
           np.testing.assert_allclose(x,y,rtol=1e-4,atol=1e-4)
           assert np.mean(np.abs(u-v))<=0.1
           PY
