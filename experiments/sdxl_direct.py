@@ -28,7 +28,7 @@ BOUNDARY={"mid":(1,1280,32,32),"emb":(1,1280),"context":(1,77,2048),**{f"skip_{i
 
 def encode(tensors, schema):
     check(tensors,schema)
-    return save({k:v.detach().contiguous() for k,v in tensors.items()})
+    return save({k:v.detach().contiguous().clone() for k,v in tensors.items()})
 
 def check(tensors,schema):
     if set(tensors)!=set(schema):
