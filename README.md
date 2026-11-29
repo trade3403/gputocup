@@ -644,3 +644,7 @@ Draft [PR #38](https://github.com/trade3403/gputocup/pull/38)，head 4a1fe923c37
 
 ### V7 CI verified (2026-11-29)
 PR #38, run 46257750376, job 141330170229: success; native/scalar/sanitizer and matched single-thread AVX2 benchmark passed. 50 JSONL summaries, 40 native rows bit-exact sequential FP32. Two-trial GFLOPS (V6 / V7 transpose / OpenBLAS): decode 5.13 / 13.56 / 37.48; text 81.38 / 93.09 / 92.76; spatial 74.99 / 95.76 / 102.98; wide 88.46 / 96.72 / 100.46; ragged 45.81 / 67.58 / 60.53. Spatial V6 varied 58.88–91.10, so avoid attributing the entire mean gap to algorithm changes. V7 ragged beats OpenBLAS in both trials; retain transpose as experimental candidate, not production. Small zero-scratch path slower than transpose. No full packed weight copy. Next V8: investigate strict decode and isolated packing costs before choosing kernel changes. Wan run 46236786388: 17-frame job succeeded, 81-frame job still running at query time. No real-model speedup claim.
+
+
+### V8 experimental fused decode
+Draft PR #39, branch dev/native-fused-decode, head b937f89a68f5571c8f3f276d17da746a6052fd1c. Studied OpenBLAS v0.3.26 driver/level3/level3.c fused GEMM and timing. New strict AVX2 register transpose consumed immediately, no explicit scratch, scalar tails, 168 shape cases, native/scalar/sanitizer CI and matched decode benchmark. Results pending; isolated packing instrumentation and cache search not yet implemented.
