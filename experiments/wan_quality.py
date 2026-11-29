@@ -30,7 +30,8 @@ WIDTH, HEIGHT, STEPS, FPS, GUIDANCE, SHIFT = 832, 480, 50, 16, 6.0, 8.0
 def install_chunked_attention(chunk=256):
     import torch.nn.functional as F
     original = F.scaled_dot_product_attention
-    def attention(q, k, v, attn_mask=None, dropout_p=0.0, is_causal=False, **kwargs):
+    def attention(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, **kwargs):
+        q, k, v = query, key, value
         if q.shape[-2] <= chunk or is_causal or dropout_p != 0 or attn_mask is not None:
             return original(q,k,v,attn_mask=attn_mask,dropout_p=dropout_p,is_causal=is_causal,**kwargs)
         return torch.cat([original(part,k,v,dropout_p=0.0,is_causal=False,**kwargs)
@@ -39,6 +40,7 @@ def install_chunked_attention(chunk=256):
     gen=torch.Generator().manual_seed(1)
     q,k,v=[torch.randn(1,2,513,32,generator=gen) for _ in range(3)]
     torch.testing.assert_close(attention(q,k,v),original(q,k,v),rtol=1e-4,atol=1e-5)
+    torch.testing.assert_close(attention(query=q,key=k,value=v),original(q,k,v),rtol=1e-4,atol=1e-5)
     F.scaled_dot_product_attention=attention
 
 def release():
