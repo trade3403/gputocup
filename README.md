@@ -664,3 +664,7 @@ Branch dev/openblas-model-replay, head f80d15721c88330036b0d2517020ffc071cf70fa.
 
 ### Native GPT2 block
 PR #40 CI 46258893994 both jobs success; PR #41 CI 46259000122 success, artifact 15308514992: OpenBLAS 0.608471 ms vs strict 1.72373 ms, max reference errors 1.43051e-6 vs 4.29153e-6. Single projection only. New branch dev/native-gpt2-block implements GPT2-small block (LayerNorm, QKV, causal attention, GELU, MLP, residual), real first-block reference at 1/4/16 tokens, native C++17 and sanitizer CI. Strict linear reduction only, no full-block bitwise claim, no KV cache or full model generation. Results pending.
+
+
+### GPT2 block verified and KV cache candidate
+PR #42 run 46259254539 success, artifact 15309461667. Native median ms (strict/OpenBLAS): 1 token 1.08138/3.19283; 4 tokens 7.45188/3.70767; 16 tokens 28.7234/6.20947. All tolerance checks and sanitizers passed; single run/order, not stable dispatch proof. New dev/native-gpt2-cache branch adds bounded FP32 cache and candidate strict for one token/OpenBLAS otherwise, real block replay chunks 1/4/16, capacity/reset tests. Cache storage 6144 bytes/token/layer, no quantization; no full model or distributed validation. CI pending.
