@@ -1,0 +1,56 @@
+name: SDXL 1K FP32 CPU baseline
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/sdxl-fp32-baseline.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install --no-cache-dir torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors pillow numpy
+      - name: Generate full image
+        run: |
+          mkdir -p report
+          lscpu > report/cpu.txt
+          /usr/bin/time -v python -u - <<'PY' 2>&1 | tee report/timing.txt
+          import time, torch, json
+          from diffusers import StableDiffusionXLPipeline, EulerDiscreteScheduler
+          torch.set_num_threads(4)
+          t=time.monotonic()
+          p=StableDiffusionXLPipeline.from_pretrained("stabilityai/stable-diffusion-xl-base-1.0",torch_dtype=torch.float32,use_safetensors=True,low_cpu_mem_usage=True)
+          p.scheduler=EulerDiscreteScheduler.from_config(p.scheduler.config)
+          p.to("cpu")
+          p.enable_vae_tiling()
+          load=time.monotonic()-t
+          t=time.monotonic()
+          steps=[]
+          def cb(pipe,i,ts,kw):
+              steps.append(time.monotonic()-t)
+              print("step",i+1,steps[-1],flush=True)
+              return kw
+          with torch.inference_mode():
+              im=p("A mountain lake at sunrise, detailed natural landscape",height=1024,width=1024,num_inference_steps=30,guidance_scale=5.0,generator=torch.Generator(device="cpu").manual_seed(42),callback_on_step_end=cb).images[0]
+          elapsed=time.monotonic()-t
+          assert im.size==(1024,1024) and len(steps)==30
+          im.save("report/sdxl-1024.png")
+          print(json.dumps(dict(load_seconds=load,generation_seconds=elapsed,step_cumulative_seconds=steps,seed=42,precision="FP32")))
+          PY
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdxl-fp32-baseline
+          path: report/
