@@ -1,0 +1,73 @@
+name: Native C++ tensor phase 4 ISA and FMA controlled study
+on:
+  pull_request:
+    paths:
+      - 'engine/native/fp32_isa_study.hpp'
+      - 'tests/test_native_isa_study.cpp'
+      - 'experiments/benchmark_native_isa_study.cpp'
+      - '.github/workflows/native-isa-study.yml'
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Explicit ISA coverage and sanitizer checks
+        run: |
+          set -euo pipefail
+          mkdir -p results/isa
+          lscpu > results/isa/cpu.txt
+          g++ --version > results/isa/compiler.txt
+          grep -qw avx2 /proc/cpuinfo
+          grep -qw fma /proc/cpuinfo
+          for flags in "-mavx2 -mfma -mno-avx512f" "-march=native"; do
+            g++ -std=c++17 -O3 $flags -ffp-contract=off -fno-fast-math tests/test_native_isa_study.cpp -o /tmp/isa-test
+            /tmp/isa-test
+            g++ -std=c++17 -O1 $flags -g -ffp-contract=off -fno-fast-math -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie tests/test_native_isa_study.cpp -o /tmp/isa-san
+            ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 /tmp/isa-san
+          done
+      - name: Build and audit actual instructions
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libopenblas-pthread-dev
+          dpkg-query -W libopenblas-pthread-dev > results/isa/openblas-version.txt
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/benchmark_native_isa_study.cpp -lopenblas -o /tmp/isa-native
+          g++ -std=c++17 -O3 -mavx2 -mfma -mno-avx512f -ffp-contract=off -fno-fast-math experiments/benchmark_native_isa_study.cpp -lopenblas -o /tmp/isa-avx2
+          objdump -d -C /tmp/isa-native > results/isa/native-disassembly.txt
+          objdump -d -C /tmp/isa-avx2 > results/isa/avx2-disassembly.txt
+          grep -E '^[0-9a-f]+ <.*isa_kernel' results/isa/native-disassembly.txt > results/isa/kernel-symbols.txt
+      - name: Same runner factorial ISA and FP32 FMA study
+        run: |
+          set -euo pipefail
+          modes=(stream study256 study256f)
+          if grep -qw avx512f /proc/cpuinfo; then modes+=(study512 study512f); fi
+          modes+=(openblas haswell avx2strict avx2fused)
+          run_mode() {
+            local mode="$1" shape="$2" trial="$3"
+            case "$mode" in
+              haswell) OPENBLAS_CORETYPE=Haswell timeout 120s /tmp/isa-avx2 openblas "$shape" "$trial" ;;
+              avx2strict) timeout 120s /tmp/isa-avx2 study256 "$shape" "$trial" ;;
+              avx2fused) timeout 120s /tmp/isa-avx2 study256f "$shape" "$trial" ;;
+              *) timeout 120s /tmp/isa-native "$mode" "$shape" "$trial" ;;
+            esac | sed "s/^{/{\"control\":\"$mode\",/"
+          }
+          {
+            for shape in decode text spatial wide ragged; do
+              for mode in "${modes[@]}"; do run_mode "$mode" "$shape" 1; done
+              for ((i=${#modes[@]}-1;i>=0;i--)); do run_mode "${modes[i]}" "$shape" 2; done
+            done
+          } | tee results/isa/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-isa-results
+          path: results/isa/
+          retention-days: 7
