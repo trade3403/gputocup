@@ -298,3 +298,17 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - 建立六类竞争对照：stable-diffusion.cpp（CPU生图）与 Distributed Llama（CPU LLM推理）已完成独立基准；llama.cpp RPC（跨节点计算）、Petals（跨节点模型分层）、DeepSpeed（训练及内存优化）尚未测试；PyTorch Gloo 已完成基础数值验证，尚缺同条件通信性能对照。各领域独立比较，不混合排名。统一可匹配的模型、权重/计算精度、CPU总线程、节点数、内存约束、网络、提示词/seed及质量指标；无法匹配的配置明确标注。仅在确认证据后考虑复用对应组件，不默认全部集成。
 - [PR #19](https://github.com/trade3403/gputocup/pull/19)，分支 `dev/gloo-transport-benchmark`，基于 #15，提交 `c64a92e279ef2877bf328257635eb50591e00f13`，Draft，2文件203行。新增 `experiments/benchmark_gloo_transport.py` 和独立CI，同一Runner两进程、相同确定性uint8字节负载（1KiB/1MiB/8MiB/32MiB），每组2次预热5次测量，两轮反转协议测试顺序；逐次验证完全一致。测量Gloo P2P与自主mTLS+SHA256的RTT、有效双向负载吞吐。Gloo预分配接收buffer，无等价TLS/帧SHA256；自主Channel包含分配/认证加密/完整性成本，握手不计入计时。不可将差值纯归因于算法；未测真实LAN、集体通信或真实模型端到端速度。[CI 46247346970](https://github.com/trade3403/gputocup/actions/runs/46247346970) 首查queued，未取得性能结果。没有新模型下载或高负载生成任务。
 - LTX及Wan 17/81帧本轮初查仍运行，不重跑。后续 llama.cpp RPC 必须仅绑定授权私有网络/loopback；Petals 先验证本地CPU支持和私有拓扑，禁止使用未经授权的公网节点；DeepSpeed 先核实CPU优化器与分片能力。#16严格精度修复仍为P0。
+
+
+### #19 Gloo通信竞争实测结果
+
+[CI 46247346970](https://github.com/trade3403/gputocup/actions/runs/46247346970) completed/success；[原始报告](https://github.com/trade3403/gputocup/actions/runs/46247346970/artifacts/15304682104)。两轮反序、每组5次正式测量，全部80次正式往返及预热字节一致。各轮中位RTT范围（ms）：
+
+| 每方向负载 | Gloo uint8 | 自主mTLS+SHA256 |
+|---|---:|---:|
+| 1 KiB | 0.061769–0.086417 | 81.975105–82.020822 |
+| 1 MiB | 0.440529–0.539424 | 3.453538–3.634201 |
+| 8 MiB | 2.870697–3.563045 | 28.980242–29.727182 |
+| 32 MiB | 15.896845–18.058396 | 130.217028–135.322044 |
+
+8MiB有效往返负载吞吐 Gloo 4490.54–5573.56 MiB/s，自主538.23–552.10 MiB/s。Gloo明显快，但本地loopback、接收缓冲预分配、没有等价TLS和帧SHA256；自主包含上述成本，不能归结为相同安全条件下算法差距或真实LAN带宽。1KiB约82ms异常稳定，优先检查 TCP_NODELAY/Nagle、延迟ACK、header/payload分次写入及TLS记录开销，做独立A/B定位，不预断根因。大包进一步拆分分配/复制/哈希/TLS成本。#19仍为Draft。当前 #16 精度验收失败待修复，LTX和Wan 17/81帧仍运行；#17/#18通过。不重复启动视频任务。
