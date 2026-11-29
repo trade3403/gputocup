@@ -240,3 +240,6 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 
 ## Stage 9 isolated LAN CI
 CI 46265257491 success. Three network namespaces, systemd MemoryMax 4/8/16 GiB, no swap, netem 0.25 ms egress and 100 Mbit/1 Gbit. GPT-2 ends 1,11,12. Same-run fastest baseline 38.573 tok/s, RSS 495444 KiB. 100 Mbit: 33.8332 tok/s, prefill 0.0734226 s, RSS 189580/285480/35108 KiB. 1 Gbit: 35.2383 tok/s, prefill 0.0705047 s, RSS 189580/285476/35236 KiB. Both 5/5 tokens, max error 0.000396729, application bytes 79992. Functional simulation passed; no explicit throughput gate, single short run per rate, loopback calibration, no physical heterogeneous hosts or aggregate 28 GiB RAM validation. Physical LAN acceptance remains outstanding. Proceed to stage 10 model validation without claiming physical acceptance.
+
+## Stage 10 Qwen first gate
+CI 46265665320 success. Qwen2.5-0.5B FP32 full prefix recompute: OpenBLAS 3.09026 tok/s, RSS 1939036 KiB, max abs 2.71797e-05; native strict 0.932556 tok/s, RSS 1938152 KiB, max abs 0.000115395. Both 5/5 tokens. Prefer BLAS for this workload. Next cached decode comparison, then distributed model acceptance. No hard memory cap or long context acceptance yet.
