@@ -1,0 +1,54 @@
+name: Wan CPU quality-first video
+on:
+  pull_request:
+    paths:
+      - 'experiments/wan_quality.py'
+      - '.github/workflows/wan-quality.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quality:
+    name: Wan 480p CPU ${{ matrix.frames }} frames
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        frames: [17, 81]
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "180"
+      HF_HUB_ETAG_TIMEOUT: "60"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only dependencies
+        run: |
+          python -m pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          python -m pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy imageio imageio-ffmpeg
+      - name: Record hardware and validate code
+        run: |
+          mkdir -p results
+          (lscpu; free -h; df -h .; cat /sys/fs/cgroup/memory.max || true) | tee results/environment.txt
+          python -m pip freeze > results/dependencies.txt
+          python -m py_compile experiments/wan_quality.py
+      - name: Generate quality-first video
+        env:
+          FRAME_COUNT: ${{ matrix.frames }}
+        run: timeout --signal=TERM 325m python -u experiments/wan_quality.py --frames "$FRAME_COUNT"
+      - name: Upload video, preview frames and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wan-quality-${{ matrix.frames }}-frames
+          path: results/
+          if-no-files-found: warn
+          retention-days: 7
