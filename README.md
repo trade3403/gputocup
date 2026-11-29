@@ -637,3 +637,6 @@ Draft [PR #37](https://github.com/trade3403/gputocup/pull/37)，head 0af810ad75c
 
 ### #37 阶段6结果
 CI 46257453459 success，40组200计时，严格逐位一致。两轮GFLOPS stream/reuse/OpenBLAS: decode 5.09/4.94,4.97/5.12,37.10/37.49; text71.15/71.25,79.94/79.82,93.14/93.53; spatial81.34/79.57,91.89/91.56,102.04/102.20; wide75.65/74.60,86.92/88.11,98.60/99.00; ragged42.44/42.40,45.17/45.65,60.91/60.96。wide提升14.9/18.1%，spatial约90% OpenBLAS。workspace实际35/70.5/160/96/40.5KiB；35KiB预算回退除decode外均未启用复用且略慢。A逻辑打包量验证，非硬件流量。decode未稳定改善，OpenBLAS本轮单token显著快，不能跨runner直接比较。下一步研究小M直接严格点积及W转置打包优化、缓存预算选择；保留V6为候选，未验证真实模型。
+
+### PR #38 阶段7：向量转置打包与小M直接点积
+Draft [PR #38](https://github.com/trade3403/gputocup/pull/38)，head 4a1fe923c37bc0c282b4c3aaed8fa4f4878a1139，4文件199行。实际复读OpenBLAS generic gemm_tcopy_16.c blob14252599a2ff36dd102b7a89227d03f105b9e6af 41–110，连续加载及展开；不假定发行版实际使用此实现。自主AVX2 8x8转置，连续读取W并shuffle/permute写入原16通道布局，尾部标量，复用V6工作区及预算回退，无全权重复本。small模式四个独立输出点积，保持K顺序，不要求编译器一定向量化，零显式scratch。160随机矩阵及打包逐位对照、标量及sanitizer；五形状两轮stream/reuse/transpose/small/OpenBLAS 250计时。CI 46257750376 in_progress。尚无性能结论或真实模型验证。
