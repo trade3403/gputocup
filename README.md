@@ -170,3 +170,8 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - 边界 FP32 safetensors 108115920 bytes（103.11 MiB）；SHA256 和三个独立启动实例校验通过。
 - 最大绝对误差 9.5367431640625e-7，平均绝对误差 6.909607463967404e-8；allclose (rtol=1e-5, atol=1e-5) 通过，exact=false。仅一次真实条件 UNet 预测，未验证全程生图或最终像素相等。阶段耗时包含各自准备过程，不能据此宣称跨机加速。
 - 下一项 P0：完整 20 步串行 CFG 分片、真实生成图与单机基准对照；直接私有网络需要授权配置。未提交完整循环，不重复 #12。
+
+
+### PR #10 第二次实测（2026-11-29 07:51 UTC）
+
+[CI 46237257054](https://github.com/trade3403/gputocup/actions/runs/46237257054) 完成，整体 failure 位于最终严格相等断言，非 OOM。7 GiB cgroup、禁用 swap 的容器内完成 SDXL 1024×1024、20步、FP32 staged 生成，峰值进程 RSS 6052516 KiB（约5.77 GiB），elapsed 2000.127s（33分20秒）。图像与此前基线 pixel_exact=false、latent_exact=false，pixel_max_abs=3（8-bit），latent_max_abs=0.00834229588508606。严格一致验收未通过，原因尚未确定；优先从已保存产物计算 MAE/PSNR、检查两次依赖版本、CPU 指令集、线程与 cgroup 统计，必要时同一环境做匹配对照。不要降低验收阈值来掩盖差异，不必因比较失败立即重新执行昂贵生成。真实8GB电脑仍待验证。完整双机20步生图尚未提交。
