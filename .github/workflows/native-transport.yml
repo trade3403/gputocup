@@ -2,7 +2,11 @@ name: Transport round 7 native C++ comparison
 on:
   pull_request:
     paths:
-      - 'engine/native/**'
+      - 'engine/native/loopback_channel.hpp'
+      - 'experiments/benchmark_mpi_transport.c'
+      - 'experiments/benchmark_transport_round2.py'
+      - 'experiments/benchmark_transport_security_cost.py'
+      - 'engine/tensor_transport.py'
       - 'experiments/benchmark_native_transport.cpp'
       - 'experiments/benchmark_native_controls.py'
       - 'tests/test_native_transport.cpp'
