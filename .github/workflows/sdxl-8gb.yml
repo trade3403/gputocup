@@ -1,0 +1,80 @@
+name: SDXL 8GB feasibility validation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/sdxl-8gb.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capped:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build isolated CPU environment
+        run: |
+          mkdir -p results
+          cat > /tmp/Dockerfile.sdxl <<'EOF'
+          FROM python:3.11-slim
+          RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+          RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          RUN pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy
+          EOF
+          docker build -t sdxl-cpu-test -f /tmp/Dockerfile.sdxl /tmp
+          (lscpu; free -h; df -h .) > results/host-environment.txt
+      - name: Run SDXL at 7 GiB hard cap, no swap
+        run: |
+          set -euo pipefail
+          docker create --name sdxl-cap --memory=7g --memory-swap=7g --cpus=4 \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp -e HF_HOME=/tmp/hf \
+            -e CUDA_VISIBLE_DEVICES= -e OMP_NUM_THREADS=4 -e MKL_NUM_THREADS=4 \
+            -e HF_HUB_DISABLE_XET=1 -e HF_HUB_DOWNLOAD_TIMEOUT=180 \
+            -v "$PWD:/work" -w /work sdxl-cpu-test sh -ec '
+            python -c "import pathlib; p=pathlib.Path(\"/sys/fs/cgroup\"); m=p/\"memory.max\"; s=p/\"memory.swap.max\"; m=m if m.exists() else p/\"memory/memory.limit_in_bytes\"; s=s if s.exists() else p/\"memory/memory.memsw.limit_in_bytes\"; assert int(m.read_text())==7516192768; assert int(s.read_text()) in (0,7516192768); print(m.read_text(),s.read_text())" > results/cgroup-limits.txt
+            python -u experiments/sdxl_memory.py --mode staged --chunk 256
+            for p in /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory/memory.max_usage_in_bytes; do if [ -f "$p" ]; then echo "$p"; cat "$p"; fi; done > results/cgroup-usage.txt
+            '
+          docker inspect sdxl-cap --format '{{json .HostConfig}}' > results/container-limits.json
+          set +e
+          docker start -a sdxl-cap
+          code=$?
+          set -e
+          docker inspect sdxl-cap --format '{{json .State}}' > results/container-state.json
+          docker rm sdxl-cap
+          exit "$code"
+      - name: Download earlier matched baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: sdxl-memory-baseline
+          path: prior-baseline
+          run-id: 46235175226
+          github-token: ${{ github.token }}
+      - name: Verify exact image and latent equality
+        run: |
+          python -m pip install numpy pillow
+          python - <<'PY'
+          import json
+          import numpy as np
+          from pathlib import Path
+          from PIL import Image
+          a=Path("prior-baseline/baseline")
+          b=Path("results/staged")
+          x,y=[np.asarray(Image.open(d/"sdxl-1024.png")) for d in (a,b)]
+          u,v=[np.load(d/"latents.npy",allow_pickle=False) for d in (a,b)]
+          r={"pixel_exact":bool(np.array_equal(x,y)),"latent_exact":bool(np.array_equal(u,v)),
+             "pixel_max_abs":int(np.abs(x.astype(int)-y.astype(int)).max()),
+             "latent_max_abs":float(np.abs(u-v).max())}
+          Path("results/quality-check.json").write_text(json.dumps(r,indent=2))
+          print(r)
+          assert r["pixel_exact"] and r["latent_exact"]
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdxl-8gb-cap-results
+          path: results/
+          retention-days: 7
