@@ -229,3 +229,11 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 每步请求 216231840 bytes、响应 524456 bytes；20步总请求 4324636800 bytes、总响应 10489120 bytes。主节点生成耗时约26分15秒，峰值约5.28 GiB；辅节点约3.38 GiB。Artifacts 中转、非直接 LAN、未施加双机7 GiB硬上限；各节点进程峰值不等于系统内存，未取得跨机加速。原图/报告 [主节点产物](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15302547333)、[辅节点报告](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15303025354)、[严格精度对照](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15302477812)。
 
 接续 P0：完整跨 VM 验证已通过，不重复该固定实验；下一步实现有界、受认证的直接张量传输及自动分片规划器，并测量实际 LAN 延迟、吞吐、内存及画质；网络授权尚未配置。可研究将高带宽 skip connections 留在同一节点以减少跨机通信。其他线路 Wan 17/81帧、LTX、Z-Image 仍运行中；FLUX修复版、C++ SDXL、三个长文本编程模型已结束。PR #14 未合并。
+
+
+### 主线第8阶段（2026-11-29）
+- 当前目标设备为4GB、8GB、16GB，预留系统和运行时内存；C++17及以上，Python仅用于导出验证。
+- PR #52 调度器 CI [46263985817](https://github.com/trade3403/gputocup/actions/runs/46263985817) 成功，普通及 ASan/UBSan 各通过10000组穷举对照。
+- 三节点 GPT-2 TCP loopback 执行及同 Runner 基准已提交（a05948c620577c4e8a9cdc2bf293fe21ba66380a），模拟3/6/12 GiB预算并由实际可用内存进一步限制。尚无执行CI结果，不代表真实异构硬件或物理LAN验收。下一步检查数值、token、RSS和吞吐；通过后进入第9阶段真实LAN。
+
+- 三节点执行 CI 46264370465、46264354494 均成功。前者分片 ends=6,10,12，39.3864 tok/s，单机最快41.5682，RSS KiB 327916/117924/62372，单机494660，最大误差0.000411987，5/5 token。后者 ends=1,4,12，25.8694 tok/s，单机最快25.9664，RSS KiB 189620/90720/229808，单机495336，最大误差0.000350952，5/5 token。仅同机loopback短序列，未验证真实异构硬件，未强制cgroup预算；现有通信字节计数仅首链路。第8阶段功能测试通过，真实LAN第9阶段需要授权节点及网络配置，不能宣称已完成。PR保持未合并。

@@ -1,0 +1,23 @@
+name: Native multi-node planner
+on:
+  push:
+    paths:
+      - 'engine/native/multinode_planner.hpp'
+      - 'experiments/test_multinode_planner.cpp'
+      - '.github/workflows/native-multinode-planner.yml'
+  pull_request:
+    paths:
+      - 'engine/native/multinode_planner.hpp'
+      - 'experiments/test_multinode_planner.cpp'
+      - '.github/workflows/native-multinode-planner.yml'
+  workflow_dispatch:
+jobs:
+  planner:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -O3 -Wall -Wextra experiments/test_multinode_planner.cpp -o /tmp/multi
+          /tmp/multi
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -no-pie experiments/test_multinode_planner.cpp -o /tmp/multi-san
+          /tmp/multi-san
