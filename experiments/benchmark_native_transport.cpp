@@ -2,6 +2,8 @@
 #include <iostream>
 #include <iomanip>
 #include <vector>
+#include <string>
+#include <signal.h>
 #include <sys/wait.h>
 #include <sys/resource.h>
 #include <time.h>
