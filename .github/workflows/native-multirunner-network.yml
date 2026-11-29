@@ -1,0 +1,42 @@
+name: Native four runner network
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  network:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        rank: [0, 1, 2, 3]
+    steps:
+      - name: Check network credential
+        env:
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          if [ -z "$TS_AUTHKEY" ]; then
+            echo "::error::Configure a restricted ephemeral Tailscale auth key in TS_AUTHKEY before dispatch."
+            exit 1
+          fi
+      - uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: gpucpu-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.rank }}
+      - name: Verify peer reachability
+        env:
+          RANK: ${{ matrix.rank }}
+          PREFIX: gpucpu-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          for peer in 0 1 2 3; do
+            if [ "$peer" = "$RANK" ]; then continue; fi
+            ok=0
+            for attempt in $(seq 1 60); do
+              if tailscale ping --c 1 --timeout 3s "$PREFIX-$peer"; then ok=1; break; fi
+              sleep 3
+            done
+            test "$ok" = 1
+          done
+          sleep 240
