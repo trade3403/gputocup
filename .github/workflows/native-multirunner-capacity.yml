@@ -1,0 +1,48 @@
+name: Native independent runner capacity
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-multirunner-capacity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - rank: 0
+            cap: 3G
+          - rank: 1
+            cap: 6G
+          - rank: 2
+            cap: 12G
+    steps:
+      - name: Measure independent runner
+        env:
+          RANK: ${{ matrix.rank }}
+          CAP: ${{ matrix.cap }}
+        run: |
+          mkdir -p report
+          {
+            echo "rank=$RANK cap=$CAP"
+            date -u
+            hostname
+            cat /proc/sys/kernel/random/boot_id
+            free -b
+            nproc
+            lscpu
+            df -B1 "$PWD"
+            cat /sys/fs/cgroup/memory.max
+            sudo systemd-run --quiet --wait --pipe --collect -p MemoryMax="$CAP" -p MemorySwapMax=0 /bin/sh -c 'p=$(cut -d: -f3 /proc/self/cgroup); cat "/sys/fs/cgroup$p/memory.max"'
+            date -u
+          } | tee "report/rank-$RANK.txt"
+          sleep 60
+          date -u | tee -a "report/rank-$RANK.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runner-rank-${{ matrix.rank }}
+          path: report/
