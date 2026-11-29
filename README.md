@@ -214,3 +214,18 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - [media-cpu-flux-klein](https://github.com/trade3403/gputocup/actions/runs/46238942224/artifacts/15302446021)
 - [upstream-sdxl](https://github.com/trade3403/gputocup/actions/runs/46235844684/artifacts/15302635142)
 - [upstream-llama](https://github.com/trade3403/gputocup/actions/runs/46235844684/artifacts/15300336104)
+
+
+### PR #14 完整双机 SDXL 生图最终结果（2026-11-29 08:26 UTC）
+
+[CI 46240403389](https://github.com/trade3403/gputocup/actions/runs/46240403389) 三项 Job 全部成功。两个不同 boot ID 的独立 Runner 分别常驻 down/mid 与 up/output 权重，完成 20 步、40 次 UNet 条件预测及 VAE 解码，1024×1024，seed42，CFG7，官方 fp16 存储、FP32 计算。与 #6 单机基线对比：pixel_exact=true、latent_exact=true、pixel_max_abs=0、pixel_mae=0、latent_max_abs=0、latent_mae=0。仅此固定模型/提示词/随机种子条件下严格一致，不推广到任意环境。
+
+| 指标 | A 主节点 | B 辅节点 |
+|---|---:|---:|
+| 常驻权重 bytes | 2486734080 | 2648193288 |
+| 峰值进程 RSS KiB | 5531348 | 3540760 |
+| 阶段总耗时 s | 1574.752 | 1533.380 |
+
+每步请求 216231840 bytes、响应 524456 bytes；20步总请求 4324636800 bytes、总响应 10489120 bytes。主节点生成耗时约26分15秒，峰值约5.28 GiB；辅节点约3.38 GiB。Artifacts 中转、非直接 LAN、未施加双机7 GiB硬上限；各节点进程峰值不等于系统内存，未取得跨机加速。原图/报告 [主节点产物](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15302547333)、[辅节点报告](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15303025354)、[严格精度对照](https://github.com/trade3403/gputocup/actions/runs/46240403389/artifacts/15302477812)。
+
+接续 P0：完整跨 VM 验证已通过，不重复该固定实验；下一步实现有界、受认证的直接张量传输及自动分片规划器，并测量实际 LAN 延迟、吞吐、内存及画质；网络授权尚未配置。可研究将高带宽 skip connections 留在同一节点以减少跨机通信。其他线路 Wan 17/81帧、LTX、Z-Image 仍运行中；FLUX修复版、C++ SDXL、三个长文本编程模型已结束。PR #14 未合并。
