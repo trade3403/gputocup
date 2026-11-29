@@ -1,0 +1,65 @@
+name: Native C++ tensor phase 2 register microkernels
+on:
+  pull_request:
+    paths:
+      - 'engine/native/fp32_register.hpp'
+      - 'tests/test_native_register.cpp'
+      - 'experiments/benchmark_native_register.cpp'
+      - 'experiments/native_register/**'
+      - '.github/workflows/native-register.yml'
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  GGML_REVISION: "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Native and portable C++ parity tests plus sanitizers
+        run: |
+          set -euo pipefail
+          mkdir -p results/register
+          lscpu > results/register/cpu.txt
+          g++ --version > results/register/compiler.txt
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math tests/test_native_register.cpp -o /tmp/register-test
+          /tmp/register-test
+          g++ -std=c++17 -O2 -march=x86-64 -ffp-contract=off -fno-fast-math tests/test_native_register.cpp -o /tmp/register-portable
+          /tmp/register-portable
+          g++ -std=c++17 -O1 -march=native -ffp-contract=off -fno-fast-math -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie tests/test_native_register.cpp -o /tmp/register-san
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 /tmp/register-san
+      - name: Build pinned GGML and OpenBLAS
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libopenblas-pthread-dev
+          dpkg-query -W libopenblas-pthread-dev > results/register/openblas-version.txt
+          git init /tmp/ggml-src
+          git -C /tmp/ggml-src fetch --depth=1 https://github.com/ggml-org/ggml.git "$GGML_REVISION"
+          git -C /tmp/ggml-src checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/ggml-src rev-parse HEAD)" = "$GGML_REVISION"
+          cmake -S experiments/native_register -B /tmp/register-build -DCMAKE_BUILD_TYPE=Release -DGGML_SOURCE=/tmp/ggml-src
+          cmake --build /tmp/register-build --target register-bench --parallel 2
+      - name: Matched strict and fused native FP32 comparison
+        run: |
+          set -euo pipefail
+          modes=(fixed adaptive strict256 fused256)
+          if grep -qw avx512f /proc/cpuinfo; then modes+=(strict512 fused512); fi
+          modes+=(openblas ggml)
+          {
+            for shape in decode text spatial wide ragged; do
+              for mode in "${modes[@]}"; do timeout 120s /tmp/register-build/register-bench "$mode" "$shape" 1; done
+              for ((i=${#modes[@]}-1;i>=0;i--)); do timeout 120s /tmp/register-build/register-bench "${modes[i]}" "$shape" 2; done
+            done
+          } | tee results/register/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-register-results
+          path: results/register/
+          retention-days: 7
