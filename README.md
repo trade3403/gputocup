@@ -624,3 +624,7 @@ V3预打包ragged两轮稳超本轮OpenBLAS约11.6%/7.3%，decode严格预打包
 | ragged | 36.98/36.23 | 37.24/36.94 | 37.33/37.80 | 37.63/38.01 | 38.15/38.23 | 47.29/47.18 | 48.24/47.89 |
 
 同一Runner同级AVX2对照，wide V4 native strict约为OpenBLAS Zen 75.8%/75.2%；AVX2-only strict约为Haswell 75.2%/74.8%。native FMA相对strict在wide提升2.45%/3.87%，spatial约5.09%/5.26%；AVX2-only wide FMA反而下降0.98%/2.16%，无稳定大幅收益。V4 strict与V3 stream基本持平，未带来普遍速度突破。wide最大FP64误差严格1.9522e-5、FMA2.3337e-5、OpenBLAS6.6245e-6。35KiB显式scratch不变，无全权重复本；wide native strict第一轮RSS15528KiB、Zen16300KiB，非精确算法内部内存。对照表明仅改变FMA不足以解释或消除当前差距；下一步将打包与纯微内核耗时分开、核查实际反汇编热循环，测试K展开和不同寄存器块及多级A/B面板复用；不预设spill已证实或AVX512必然更快。未接真实模型/多线程/异步，Draft。不同Runner的绝对GFLOPS不能跨轮作为提速证据。
+
+
+### PR #36：C++张量阶段5——手工AVX2汇编与打包耗时隔离
+[PR #36](https://github.com/trade3403/gputocup/pull/36)，Draft，基于#35，head 573616b0f462f63c3f532dc9f702fabf3e9c9d60，4文件218行。重新读取OpenBLAS Haswell汇编 blob 76ea12fee7d1bf4dd5df6c157ce03d60ee25239b 151–215，KERNEL16x6_SUB/SAVE16x6。独立C++17内联汇编6×16，ymm4–15累加、ymm0–1权重、ymm2广播、ymm3严格乘积临时值；严格乘加分离与FMA两模式，同布局同35KiB工作区，残余行回退V4。无完整权重副本。120随机形状严格逐位及FMA与C++ FMA逐位对照，ASan/UBSan仅覆盖外围C++，不能直接检测汇编内访存。五形状、cpp/asm/cppf/asmf/OpenBLAS、两轮反序2预热5计时共250次；另单次插桩统计打包与计算（残余行打包归入计算桶，计时开销存在，不等同纯微内核耗时）。保留反汇编。[CI 46257190677](https://github.com/trade3403/gputocup/actions/runs/46257190677) 编译及回归通过，性能对照进行中。尚未证明汇编收益；下一步按实测决定K展开、面板复用与形状选择，仍无真实模型/AVX512专项或异步集成。
