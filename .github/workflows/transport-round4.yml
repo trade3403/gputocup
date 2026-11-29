@@ -1,0 +1,38 @@
+name: Transport round 4 bounded overlap
+on:
+  pull_request:
+    paths:
+      - 'engine/transport_pipeline.py'
+      - 'tests/test_transport_pipeline.py'
+      - 'experiments/benchmark_transport_round4.py'
+      - '.github/workflows/transport-round4.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Pipeline admission ordering and error regression
+        run: |
+          set -o pipefail
+          mkdir -p results/transport4
+          python -m unittest discover -s tests -p test_transport_pipeline.py -v 2>&1 | tee results/transport4/tests.log
+          python -m unittest discover -s tests -p test_transport_reuse.py -v 2>&1 | tee results/transport4/reuse-tests.log
+      - name: Synchronous versus bounded overlap
+        run: |
+          set -o pipefail
+          lscpu > results/transport4/cpu.txt
+          python -m experiments.benchmark_transport_round4 | tee results/transport4/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transport-round4-results
+          path: results/transport4/
+          retention-days: 7
