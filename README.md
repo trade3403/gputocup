@@ -634,3 +634,6 @@ CI 46257190677 success，50组250计时，严格逐位一致。两轮wide GFLOPS
 
 ### PR #37 张量阶段6：A面板跨N复用
 Draft [PR #37](https://github.com/trade3403/gputocup/pull/37)，head 0af810ad75ca5e73129212e47a1f36343f34c34e，4文件175行。K/N/M循环，A每K slab打包一次跨N复用，原严格6x16微内核，W仍流式，无完整权重复本。workspace floats=8192+M*min(K,128)，不足回退V3（至少35KiB）。逻辑A打包量由ceil(N/64)*M*K降为M*K，不等于硬件流量；C访问局部性可能退化。160随机形状、标量回退、sanitizer，stream/reuse/budget/OpenBLAS五形状两轮200计时。CI 46257453459 in_progress/pending。未验证真实模型或速度收益。
+
+### #37 阶段6结果
+CI 46257453459 success，40组200计时，严格逐位一致。两轮GFLOPS stream/reuse/OpenBLAS: decode 5.09/4.94,4.97/5.12,37.10/37.49; text71.15/71.25,79.94/79.82,93.14/93.53; spatial81.34/79.57,91.89/91.56,102.04/102.20; wide75.65/74.60,86.92/88.11,98.60/99.00; ragged42.44/42.40,45.17/45.65,60.91/60.96。wide提升14.9/18.1%，spatial约90% OpenBLAS。workspace实际35/70.5/160/96/40.5KiB；35KiB预算回退除decode外均未启用复用且略慢。A逻辑打包量验证，非硬件流量。decode未稳定改善，OpenBLAS本轮单token显著快，不能跨runner直接比较。下一步研究小M直接严格点积及W转置打包优化、缓存预算选择；保留V6为候选，未验证真实模型。
