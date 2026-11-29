@@ -37,12 +37,24 @@ jobs:
           RANK: ${{ matrix.rank }}
           PREFIX: gpucpu-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
+          self=$(tailscale ip -4)
+          mkdir -p /tmp/gpucpu-probe-empty
+          python3 -m http.server 28801 --bind "$self" --directory /tmp/gpucpu-probe-empty >/tmp/peer-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
           for peer in 0 1 2 3; do
             if [ "$peer" = "$RANK" ]; then continue; fi
             ok=0
             for attempt in $(seq 1 60); do
               ip=$(tailscale status --json | jq -r --arg host "$PREFIX-$peer" '(.Peer // {}) | .[] | select(.HostName == $host) | .TailscaleIPs[] | select(contains(":") | not)' | head -n1)
-              if [ -n "$ip" ] && tailscale ping --c 1 --timeout 3s "$ip"; then ok=1; break; fi
+              if [ -n "$ip" ]; then
+                tailscale ping --until-direct=false --c 1 --timeout 3s "$ip" || true
+                if curl --noproxy '*' --fail --silent --connect-timeout 3 --max-time 5 "http://$ip:28801/" >/dev/null; then
+                  echo "TCP PASS rank=$RANK peer=$peer"
+                  ok=1
+                  break
+                fi
+              fi
               sleep 3
             done
             if [ "$ok" != 1 ]; then tailscale status; exit 1; fi
