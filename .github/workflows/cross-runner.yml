@@ -1,0 +1,91 @@
+name: Cross-runner CPU communication smoke
+on:
+  pull_request:
+    paths:
+      - 'experiments/cross_runner.py'
+      - '.github/workflows/cross-runner.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  OPENBLAS_NUM_THREADS: "2"
+  OMP_NUM_THREADS: "2"
+jobs:
+  coordinator:
+    name: Runner A - coordinator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6
+      - name: Compute first model layer
+        run: python -u experiments/cross_runner.py first
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-request-${{ github.run_attempt }}
+          path: exchange/request/
+          compression-level: 0
+          retention-days: 3
+      - name: Receive second layer result from Runner B
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            rm -rf exchange/response
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "cross-response-$GITHUB_RUN_ATTEMPT" --dir exchange/response; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for worker response" >&2
+          exit 1
+      - name: Verify independent runner and reference output
+        run: python -u experiments/cross_runner.py verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-runner-report-${{ github.run_attempt }}
+          path: exchange/report.json
+          if-no-files-found: warn
+          retention-days: 7
+  worker:
+    name: Runner B - worker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install numpy==2.2.6
+      - name: Receive intermediate tensor from Runner A
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 90); do
+            rm -rf exchange/request
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "cross-request-$GITHUB_RUN_ATTEMPT" --dir exchange/request; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Timed out waiting for coordinator request" >&2
+          exit 1
+      - name: Validate tensor and compute second model layer
+        run: python -u experiments/cross_runner.py second
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross-response-${{ github.run_attempt }}
+          path: exchange/response/
+          compression-level: 0
+          retention-days: 3
