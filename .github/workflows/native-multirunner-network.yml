@@ -38,9 +38,10 @@ jobs:
             if [ "$peer" = "$RANK" ]; then continue; fi
             ok=0
             for attempt in $(seq 1 60); do
-              if tailscale ping --c 1 --timeout 3s "$PREFIX-$peer"; then ok=1; break; fi
+              ip=$(tailscale status --json | jq -r --arg host "$PREFIX-$peer" '(.Peer // {}) | .[] | select(.HostName == $host) | .TailscaleIPs[] | select(contains(":") | not)' | head -n1)
+              if [ -n "$ip" ] && tailscale ping --c 1 --timeout 3s "$ip"; then ok=1; break; fi
               sleep 3
             done
-            test "$ok" = 1
+            if [ "$ok" != 1 ]; then tailscale status; exit 1; fi
           done
           sleep 240
