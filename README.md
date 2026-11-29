@@ -260,3 +260,8 @@ Four independent hosted runner capacity CI 46268950585: four distinct boot IDs, 
 ### Four independent runner Qwen FP32 acceptance
 
 CI [46272827180](https://github.com/trade3403/gputocup/actions/runs/46272827180): all four jobs passed over authenticated Tailscale TCP. Qwen2.5-0.5B, partition ends 1/2/3/24, 3/6/12/12 GiB caps, 5/5 greedy tokens, max absolute logit error 4.14848e-05, 4.72072 cached decode tokens/s (four timed steps), application wire bytes 150708. Rank peak RSS KiB: 598828/65412/65832/1231504. Functional cross-VM acceptance only; no same-run single-node baseline, physical LAN or aggregate large-model capacity proof. Each runner exports the small fixture locally; larger models require streamed rank-specific weights. Next target: 7B FP32 aggregate capacity acceptance.
+
+
+### Four independent runner Qwen 7B FP32 acceptance
+
+CI [46273801430](https://github.com/trade3403/gputocup/actions/runs/46273801430): four jobs passed, partition ends 1/2/15/28, 3/6/12/12 GiB inference caps, 5/5 greedy tokens, max absolute logit error 9.53674e-05, 0.507691 cached decode tokens/s (four timed steps), 602292 application wire bytes. Rank peak RSS KiB 932628/919096/11843640/11843700. Embedding and output head streamed from disk; rank-local export and disk-offloaded reference preparation outside inference caps. Not all weights resident, no long-context or GPU speed comparison. Separate network probe CI 46273801369 failed; other eight workflows passed including this inference run. Network reliability remains open.
