@@ -1,0 +1,46 @@
+name: Native C++ memory phase 1 bounded tensor pool
+on:
+  pull_request:
+    paths:
+      - 'engine/native/tensor_pool.hpp'
+      - 'tests/test_native_tensor_pool.cpp'
+      - 'experiments/benchmark_native_tensor_pool.cpp'
+      - '.github/workflows/native-memory-pool.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: C++17 tests and address sanitizer
+        run: |
+          set -euo pipefail
+          mkdir -p results/memory-pool
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread tests/test_native_tensor_pool.cpp -o /tmp/pool-test
+          /tmp/pool-test
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie -pthread tests/test_native_tensor_pool.cpp -o /tmp/pool-sanitize
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 /tmp/pool-sanitize
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror -pthread experiments/benchmark_native_tensor_pool.cpp -o /tmp/pool-bench
+          lscpu > results/memory-pool/cpu.txt
+          g++ --version > results/memory-pool/compiler.txt
+      - name: Matched fresh allocation and reuse
+        run: |
+          set -euo pipefail
+          {
+            for work in fixed mixed pressure; do
+              timeout 90s /tmp/pool-bench fresh "$work" 1
+              timeout 90s /tmp/pool-bench pool "$work" 1
+              timeout 90s /tmp/pool-bench pool "$work" 2
+              timeout 90s /tmp/pool-bench fresh "$work" 2
+            done
+          } | tee results/memory-pool/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-memory-pool-results
+          path: results/memory-pool/
+          retention-days: 7
