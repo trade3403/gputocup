@@ -45,12 +45,22 @@ def run_pipeline(count, size, budget, depth, produce, exchange):
             exchange(get(i))
         return
     pending=deque()
+    failed=False
+    def guarded_exchange(payload):
+        nonlocal failed
+        if failed:
+            raise RuntimeError("previous exchange failed")
+        try:
+            exchange(payload)
+        except BaseException:
+            failed=True
+            raise
     with ThreadPoolExecutor(max_workers=1,thread_name_prefix="transport") as pool:
         try:
             for i in range(count):
                 if len(pending)>=depth:
                     pending.popleft().result()
-                pending.append(pool.submit(exchange,get(i)))
+                pending.append(pool.submit(guarded_exchange,get(i)))
             while pending:
                 pending.popleft().result()
         except BaseException:
