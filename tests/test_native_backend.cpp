@@ -1,9 +1,10 @@
 #include "../engine/native/fp32_backend.hpp"
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
 int main(){
- using namespace cpu_native;configure_blas_threads(1);
+ using namespace cpu_native;const char* env=std::getenv("OPENBLAS_NUM_THREADS");configure_blas_threads(env?std::stoi(env):1);
  for(size_t m:{1,17,77,256})for(size_t n:{7,257,768})for(size_t k:{9,129,768}){
  MatmulShape s{m,n,k};std::vector<float>a(m*k),w(n*k),c(m*n),r(m*n),d(m*n);
  unsigned seed=42;for(auto* v:{&a,&w})for(auto& x:*v){seed=1664525u*seed+1013904223u;x=float(int(seed%1001)-500)/1009.f;}
