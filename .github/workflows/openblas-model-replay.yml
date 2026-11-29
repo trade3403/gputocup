@@ -1,0 +1,37 @@
+name: OpenBLAS real GPT2 projection replay
+on:
+  pull_request:
+    paths:
+      - 'experiments/export_gpt2_linear.py'
+      - 'experiments/replay_gpt2_linear.cpp'
+      - '.github/workflows/openblas-model-replay.yml'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.49.0 safetensors==0.5.3
+          python experiments/export_gpt2_linear.py
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_gpt2_linear.cpp -lopenblas -o /tmp/replay
+          set -o pipefail
+          /tmp/replay | tee results/model/report.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: model-projection-report
+          path: results/model/report.txt
