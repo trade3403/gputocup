@@ -1,0 +1,43 @@
+name: Native C++ V8 fused decode
+on:
+  pull_request:
+    paths:
+      - 'engine/native/fp32_fused_decode.hpp'
+      - 'tests/test_native_fused_decode.cpp'
+      - 'experiments/benchmark_native_fused_decode.cpp'
+      - '.github/workflows/native-fused-decode.yml'
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strict native scalar and sanitizer
+        run: |
+          set -euo pipefail
+          mkdir -p results/v8
+          lscpu > results/v8/cpu.txt
+          for flags in "-O3 -march=native" "-O2 -march=x86-64" "-O1 -march=native -fsanitize=address,undefined -fno-pie -no-pie"; do
+            g++ -std=c++17 $flags -ffp-contract=off -fno-fast-math tests/test_native_fused_decode.cpp -o /tmp/v8test
+            /tmp/v8test
+          done
+      - name: Matched benchmark
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/benchmark_native_fused_decode.cpp -lopenblas -o /tmp/v8bench
+          for trial in 1 2; do
+            if [ "$trial" = 1 ]; then modes="transpose small fuseddecode openblas"; else modes="openblas fuseddecode small transpose"; fi
+            for mode in $modes; do /tmp/v8bench "$mode" decode "$trial"; done
+          done | tee results/v8/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-fused-decode-results
+          path: results/v8/
