@@ -572,3 +572,17 @@ arena每组8次图执行仅一次实际分配，fresh48次、pool4–5次；混�
 
 [PR #33](https://github.com/trade3403/gputocup/pull/33)，分支 `dev/native-fp32-register-kernel`，基于 #32，首提交 `44edade22f8a93e4b9d1108acce282b1103a2b0d`，Draft，6文件410行。实际读取 GGML `src/ggml-cpu/vec.cpp` blob 9ff7335b8f7ba6cacd11dfe2cfbcbba384541ca2 (11–132)，`simd-mappings.h` blob d3d00bf6f71728a80d7c089ce690d0ef680586e6 (602–651)，OpenBLAS `kernel/x86_64/sgemm_kernel_16x4_haswell.S` blob 76ea12fee7d1bf4dd5df6c157ce03d60ee25239b (158–215) 与 `sgemm_kernel_16x4_skylakex.S` blob f7da782c3bcf50b6e151f581c16e7942bcdb04cb (155–177)；独立实现 C++17 AVX2 4×16 / AVX512 4×32寄存器块，8×8权重分块转置、64×64面板16KiB工作区，K面板完成才写回，标量尾部。严格模式保留K升序、禁止FMA收缩；独立实验模式显式FP32 FMA及小M多向量归约，非逐位顺序一致，未经真实模型验收不得替代严格模式。编译期ISA而非运行期调度，普通x86-64单独编译回退。160组随机形状、两宽度三块、ASan/UBSan；同Runner单线程五形状，V1 fixed/adaptive、strict/fused 256/512（CPU支持才测试）、原生GGML/OpenBLAS同版本、2预热5计时两轮反序最多400次正式计时。显式scratch不计库内部，RSS含参考及库开销。
 首次[CI 46255527553](https://github.com/trade3403/gputocup/actions/runs/46255527553) failure：正常native/portable测试通过，ASan在 `reduced_dot<Vec512>` SEGV，性能对照被跳过。修复提交 `70e10594225e667ccef38e5f7144a4ca1962be02`，移除归约栈临时数组，采用寄存器水平归约并显式对齐微内核数组，保留所有sanitizer及误差门槛；根因尚未完全证实。修复后[CI 46255608649](https://github.com/trade3403/gputocup/actions/runs/46255608649) in_progress/pending。 无真实模型、多线程、运行期CPU分派、内存池或异步集成，不预设性能超过开源。
+
+
+### #33 C++张量阶段2实测完成
+
+修复后[CI 46255608649](https://github.com/trade3403/gputocup/actions/runs/46255608649) completed/success，native/portable随机矩阵回归及ASan/UBSan通过，60组300次正式计时均满足FP64误差门槛，strict256逐位等于顺序FP32。[报告](https://github.com/trade3403/gputocup/actions/runs/46255608649/artifacts/15307379593)。本轮正式计时仅有AVX2，没有strict512/fused512记录，不能宣称AVX512性能或修复路径已在该Runner实际覆盖。首次ASan SEGV根因仍未证实。两轮GFLOPS（第一轮/第二轮）：
+| 形状 | V1 fixed | V1 adaptive | V2 strict256 | V2 fused256 | OpenBLAS | GGML |
+|---|---:|---:|---:|---:|---:|---:|
+| decode | 1.86/1.86 | 2.33/2.31 | 4.36/4.37 | 21.18/20.65 | 4.64/4.63 | 20.62/20.30 |
+| text | 17.12/19.06 | 19.02/16.87 | 40.84/40.78 | 40.47/40.84 | 76.19/77.08 | 30.29/30.30 |
+| spatial | 21.54/21.66 | 21.24/21.56 | 43.67/44.20 | 43.85/43.25 | 88.37/88.24 | 31.05/30.91 |
+| wide | 20.16/20.17 | 20.05/19.73 | 42.60/42.58 | 42.29/42.52 | 86.79/86.27 | 31.52/31.27 |
+| ragged | 17.55/17.59 | 17.29/17.45 | 28.60/28.69 | 27.71/28.02 | 46.53/43.67 | 26.80/26.91 |
+
+strict256在四种多行矩阵两轮均超过GGML（wide +35.2%/+36.1%），wide比V1 adaptive约2.12/2.16倍；但多行仍落后OpenBLAS（wide约49%其性能）。decode fused256比GGML快约2.75%/1.72%，比V1 adaptive约9.1/8.9倍，微小优势不作普遍结论；strict256 decode仍明显落后GGML。fused非逐位相同；wide FP64最大绝对误差strict 1.9522e-5、fused 2.3337e-5、GGML 2.0758e-6、OpenBLAS 6.6245e-6；不可把fused等同于精度提升。多行16KiB显式打包区比V1 adaptive 64KiB少75%，并非整机内存降75%。下一轮重点研究寄存器微块4×16之外的形状、权重打包复用与严格模式小M专用路径，补AVX512专用测试与运行时ISA分派；不重复已有基础对照，不扩大真实模型精度承诺。仍Draft，未接入真实模型或异步/多线程。
