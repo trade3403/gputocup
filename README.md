@@ -1,1 +1,148 @@
-# gputocup
+# GPUtoCPU — CPU 分布式 AI 研发项目
+
+> **研发接续入口 / Project handoff** · 状态快照：2026-11-29  
+> 此 README 是跨会话接续研发的入口，不是实时状态仪表盘。每次恢复任务时先查询下方 CI 的最新结果和对应分支源码；不要把历史快照当成当前状态。
+
+## 1. 项目目标与约束
+
+- 利用已有的 8GB / 16GB / 32GB x86 普通电脑，纯 CPU、局域网分布式计算，不购买 GPU。
+- 图片、视频质量优先；1024px 图片已有约 15 分钟基准，视频可以接受长时间运行，不以牺牲画质换速度。
+- 同时支持推理、低内存训练、高清生图、图生视频、AI 漫剧，以及 IM 专业编程模型。
+- Python + PyTorch 用于算法验证；C++20 用于实测后确认的热点算子及运行引擎，优先复用成熟开源库。不引入 Rust 作为当前必需依赖。
+- 同机多进程、独立云 VM、真实物理 LAN 三种测试环境必须明确区分。聚合内存并非直接共享内存。
+- 每次比较固定模型版本、提示词、随机种子、分辨率、采样步数和计算精度；量化结果单独记录。记录原图、视频、训练损失、峰值 RSS、耗时、错误日志和数值差异。
+- CI 仅用于有界的研发、编译与测试，不作为长期免费生产计算集群。新模型 workflow 最多 2 个并发 Job；不随意取消核心任务或重复提交运行中的任务。
+- 未经验证不宣称 GPU 等效速度、生产级画质、8GB 真机适配或分布式训练成功；所有待验证结果保留为待办。
+- 节点控制需认证；不得执行任意远程代码或不可信 pickle；生成的 UI 代码仅在无凭据、受限网络的隔离环境测试。
+
+需求原文：[docs/REQUIREMENTS.md](https://github.com/trade3403/gputocup/blob/dev/cpu-cluster-mvp/docs/REQUIREMENTS.md)。
+
+## 2. 三条独立研发线路
+
+| 线路 | 当前重点 | 下一个可执行任务 |
+|---|---|---|
+| A：核心算法（P0） | SDXL 低内存、自动模型分片、跨机通信、原生 C++ 后端 | 验证 7 GiB 限制；设计双节点真实模型分片和受认证的直接传输 |
+| B：图片视频（P1） | SDXL、Wan、FLUX、Z-Image、LTX 对照 | 查看原始输出；修复失败；2K/4K 分块重绘、人物一致性、图生视频 |
+| C：专业 AI（P1） | Qwen Coder / DeepSeek CPU LoRA 与 IM UI | 完成 4096 token 对照；增加可执行 UI 测试和专业样本；低内存分布式训练 |
+
+线路使用独立分支、PR 与 CI Job；账户并发额度仍共享。不要等待 B/C 完成才推进 A。
+
+## 3. 可直接恢复的分支、PR 与 CI
+
+下表为 **2026-11-29 本次查询的状态快照**。研发代码分布在下列分支，不应误以为 main 已包含所有实现；尚未审查合并的分支保持独立。PR 之间有依赖，合并前需核对 base/head，不要盲目全部合并。
+
+| PR / 分支 | 功能 | CI（点击查看实时状态） | 快照状态 |
+|---|---|---|---|
+| [#1](https://github.com/trade3403/gputocup/pull/1) · `dev/cpu-cluster-mvp` | 基础分布式、SD1.5 | [基础](https://github.com/trade3403/gputocup/actions/runs/46229540551) · [SD1.5](https://github.com/trade3403/gputocup/actions/runs/46230211439) | 已成功 |
+| [#2](https://github.com/trade3403/gputocup/pull/2) · `dev/gpt2-cpu-training` | GPT-2 DDP | [CI](https://github.com/trade3403/gputocup/actions/runs/46230573332) | 成功 |
+| [#3](https://github.com/trade3403/gputocup/pull/3) · `dev/hd-manga-video` | SDXL、IP-Adapter、Wan 基线 | [CI](https://github.com/trade3403/gputocup/actions/runs/46232635239) | 三项成功；视频画质不合格 |
+| [#4](https://github.com/trade3403/gputocup/pull/4) · `dev/qwen-ui-cpu` | 三模型 FP32 LoRA | [CI](https://github.com/trade3403/gputocup/actions/runs/46233648181) | 三项训练成功；512 token UI 均不完整 |
+| [#5](https://github.com/trade3403/gputocup/pull/5) · `dev/wan-quality` | Wan 480p、50步、17/81帧 | [修复后 CI](https://github.com/trade3403/gputocup/actions/runs/46236786388) · [首次失败](https://github.com/trade3403/gputocup/actions/runs/46234499411) | 两项运行中 |
+| [#6](https://github.com/trade3403/gputocup/pull/6) · `dev/sdxl-memory` | FP32 staged weights / chunked attention | [CI](https://github.com/trade3403/gputocup/actions/runs/46235175226) | 三组及数值比较成功 |
+| [#7](https://github.com/trade3403/gputocup/pull/7) · `dev/im-ui-long-output` | 4096 token 对照 | [CI](https://github.com/trade3403/gputocup/actions/runs/46235439309) | Qwen 两组成功；DeepSeek 运行中 |
+| [#8](https://github.com/trade3403/gputocup/pull/8) · `dev/upstream-cpu-benchmark` | stable-diffusion.cpp、Distributed Llama | [CI](https://github.com/trade3403/gputocup/actions/runs/46235844684) | Llama 成功；C++ SDXL 生图中 |
+| [#9](https://github.com/trade3403/gputocup/pull/9) · `dev/cross-runner-smoke` | 两台独立 VM 张量交换 | [CI](https://github.com/trade3403/gputocup/actions/runs/46236507043) | 两项成功 |
+| [#10](https://github.com/trade3403/gputocup/pull/10) · `dev/sdxl-8gb-validation` | 7 GiB 硬上限、禁用 swap | [修复后 CI](https://github.com/trade3403/gputocup/actions/runs/46237257054) · [首次失败](https://github.com/trade3403/gputocup/actions/runs/46236836992) | 运行中 |
+| [#11](https://github.com/trade3403/gputocup/pull/11) · `dev/new-media-models` | FLUX.2 Klein 4B、Z-Image Turbo、LTX-Video 2B | [CI](https://github.com/trade3403/gputocup/actions/runs/46237774372) | FLUX/Z-Image 编译中，LTX 排队 |
+
+辅助分支 `dev/deepseek-cpu` 曾创建但尚未独立开发；DeepSeek 对照已纳入 #4/#7，不必重复启动。
+
+### 代码入口 / 分支依赖
+
+- `main → dev/cpu-cluster-mvp`：`experiments/cpu_smoke.py`、`experiments/sd15_cpu.py`。
+- `main → dev/gpt2-cpu-training → dev/qwen-ui-cpu → dev/im-ui-long-output`：`experiments/gpt2_cpu_train.py`、`experiments/im_ui_cpu.py`、`experiments/render_im_ui.py`。
+- `dev/cpu-cluster-mvp → dev/hd-manga-video`：`experiments/manga_cpu.py`、`experiments/wan_cpu.py`。
+- `dev/hd-manga-video → dev/sdxl-memory → dev/sdxl-8gb-validation`：`experiments/sdxl_memory.py`、`.github/workflows/sdxl-8gb.yml`。
+- `dev/hd-manga-video → dev/wan-quality`：`experiments/wan_quality.py`。
+- `dev/hd-manga-video → dev/upstream-cpu-benchmark`：`experiments/upstream_llama.py`、`.github/workflows/upstream-cpu.yml`。
+- `dev/cpu-cluster-mvp → dev/cross-runner-smoke`：`experiments/cross_runner.py`。
+- `dev/hd-manga-video → dev/new-media-models`：`experiments/new_media_cpu.py`。
+
+## 4. 已验证结果与质量基准
+
+实际标准 Ubuntu 24.04 Runner 日志：4 vCPU、系统识别约 15 GiB RAM、3 GiB swap（普通 Runner），无 GPU。不同 Job 的硬件及负载可能不同。
+
+### A. 核心算法
+
+| 实验 | 实测结果 | 边界 |
+|---|---|---|
+| 基础 CPU/Gloo | 矩阵分块、微型 Transformer 分层、梯度同步；分层误差 0.0 | 同一 VM 两进程 |
+| GPT-2 | 124,439,808 参数，FP32 全参数 SGD/DDP 3 步，训练损失 4.321→4.276，峰值约 1.89 GiB/进程，参数同步误差 0 | 玩具数据，非正式训练 |
+| SD1.5 | 512×512、20步、FP32；两进程分配文本编码/调度/VAE 与完整 UNet，约198秒；峰值约1.62/4.10 GiB；像素及 latent 误差 0 | 非 UNet 内部分片，非物理 LAN |
+| SDXL 原始 | 1024×1024、20步、FP32，886.9秒、14.13 GiB | 单机 |
+| SDXL 同批基准 | 914.45秒、14.15 GiB | 与优化组匹配 |
+| SDXL chunked | 1145.02秒、14.35 GiB；最终像素/latent 误差 0 | 单独分块未节省峰值，速度更慢 |
+| SDXL staged + chunked | **881.79秒、5.84 GiB；像素/latent 误差均 0** | 峰值 RSS 降约58.7%；仅单提示词/seed，尚无7 GiB硬限制成功记录 |
+| 两 VM 跨机 | 524,554 字节/方向；SHA-256 校验；误差 0.0；往返 7.34秒 | Artifacts 中转、合成两层模型，非 TCP/LAN 性能 |
+| Distributed Llama | Qwen3 8B Q40/Q80：单进程12.62 GiB、1.58 tok/s；双进程主10.80 GiB、辅2.18 GiB、1.74 tok/s | 同一 VM loopback，主节点不满足8GB；量化、非训练 |
+
+SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方 fp16 权重存储、FP32 计算、seed 42、20步、CFG 7、串行 CFG、分阶段编码、VAE tiling。优化组保留原 fp16 权重，按模块转换 FP32，执行后恢复存储；不要将这一技术误称为 FP16 计算。实际比较结果见 [#6 CI](https://github.com/trade3403/gputocup/actions/runs/46235175226)。
+
+### B. 图片视频
+
+- [SDXL 原图 artifact](https://github.com/trade3403/gputocup/actions/runs/46232635239/artifacts/15298674651)：此前已查看，用户认可该图。此图作为漫画画质基准。
+- [人物一致性 artifact](https://github.com/trade3403/gputocup/actions/runs/46232635239/artifacts/15298762192)：IP-Adapter 参考图初步有效，新场景切换仍需改进。
+- [Wan 基线 artifact](https://github.com/trade3403/gputocup/actions/runs/46232635239/artifacts/15298069931)：448×256、5帧、8步、约140秒、13.57 GiB；输出视频但画质模糊，未达标。
+- Wan 480p 新参数：832×480、50步、17/81帧、16FPS、CFG 6、BF16文本/去噪、FP32 VAE。首次失败因 SDPA keyword 参数名不匹配；提交 `f7201c5bf0a67d6fd5d50a8f4a0dd93bd1f6eb63` 修复，重新运行待结果。不要把接口失败当作 OOM。
+- 新模型独立测试：FLUX.2 Klein 4B 与 Z-Image Turbo 6B 为1024px、Q8权重、4/8步；LTX-Video 2B 为512×320、33帧、40步、BF16，具体 checkpoint/API 兼容性需看 CI。未取得结果。
+- 2K/4K 计划：SDXL 1024px 起图 → Real-ESRGAN 超分 → 重叠分块重绘 → 拼接融合。2048×2048 / 4096×4096 是本项目方图实验规格；未实现。
+
+### C. IM 专业编程
+
+| 模型 | 实际参数 | FP32 4步 LoRA 峰值 RSS | 4步耗时 |
+|---|---:|---:|---:|
+| Qwen2.5-Coder-0.5B-Instruct | 494,032,768 | 3.24 GiB | 4.21秒 |
+| Qwen2.5-Coder-1.5B-Instruct | 1,543,714,304 | 9.11 GiB | 12.55秒 |
+| DeepSeek-R1-Distill-Qwen-1.5B | 1,777,088,000 | 10.38 GiB | 10.13秒 |
+
+三个模型 adapter 重载误差均 0。仅4条自建训练样本、2道 held-out UI 题、rank 4 LoRA，属于 SFT 可行性测试而非蒸馏。512 token 均未生成完整 HTML。
+
+4096 token 对照中，Qwen 0.5B/1.5B 已生成完整 HTML，消息页前后各五种尺寸运行截图；0.5B 消息页静态评分 6/9→6/9，1.5B 7/9→6/9；聊天页代码含 JavaScript，因第一轮静态安全规则未渲染。**不能据此宣称微调提高 UI 质量或完成正式产品。** DeepSeek 长输出仍待结果。
+
+产品要求：参考微信式消息首页、聊天、群聊、朋友圈；先不加入 AI 功能；产品级真实界面、Open Design 正式规范、统一字体/间距/设计 tokens、五尺寸适配、运行截图及自动编译审查。现有320/375/390/430/768px只是暂定测试尺寸，不能声称已经核对 Open Design。正式 UI 应允许 JS/TS，在无凭据、受限网络的隔离浏览器中做交互测试；下一版尚未实现。借鉴 Claude Code 的上下文组织、工具调用、测试反馈和自动修正；独立视觉审核，不把纯文本 Coder 当作视觉模型。
+
+## 5. 下一步任务清单（恢复研发时按优先级执行）
+
+### A — 核心算法
+
+- [x] 同机 Gloo 数值验证、真实 SD1.5/GPT-2 基础实验。
+- [x] SDXL FP32 低内存优化及像素/latent 对照。
+- [x] 两台独立 Runner Artifacts 张量交换。
+- [ ] P0：检查 #10 修复后 CI，确认 7 GiB cgroup 上限、无 swap、OOM 状态、cgroup 峰值、生成图与基线的误差。首次失败是容器 uid 未注册，修复提交 `3113fdf3ceedf53524dbc7538d639391429eb881`；不要重复修复已修复问题。7 GiB 容器不等于真实8GB旧电脑。
+- [ ] P0：实现自动分片规划器，输入每节点可用内存/CPU/网络，输出分层权重、激活及 skip connection 预算；先小模型数值验证，再 SDXL 真实 UNet。
+- [ ] P0：双节点真实模型分片推理，先固定分层；保存各节点峰值内存、张量传输量、延迟和与单机参考的数值差异。
+- [ ] P0：直接网络通信（WireGuard/Tailscale 或受认证的私有 TCP），需要用户提供或配置授权网络；无凭据时不得宣称已部署，不得公开无认证 RPC。
+- [ ] P1：两台真实8GB电脑的 LAN 测试；再扩展4台异构节点，尝试 CFG 分支并行、张量并行和自适应调度。
+- [ ] P1：对照 #8 的 stable-diffusion.cpp 结果，研究 Distributed Llama 主节点加载峰值；按实测热点决定 C++ 复用或优化。参考 llama.cpp、Hivemind、DiLoCo；训练支持单独验证。
+- [ ] P1：低内存训练（激活重计算、优化器状态分片、梯度累积、低频同步、检查点）；先小模型验证收敛再真实模型。
+- [ ] P2：统一计算接口及 ComfyUI 适配、长任务断点恢复。
+
+### B — 图片视频
+
+- [ ] 检查 #5 修复后的17/81帧视频；若失败先读日志，若 OOM 再做 staged weights/分块/分片，不盲降画质。
+- [ ] 检查 #11 三种新模型下载、编译及生成结果；单独记录 Q8/BF16，不替换 FP32 基线。
+- [ ] 保留原图、视频及报告；评价人物、场景、清晰度、动作、接缝。
+- [ ] 2K/4K 超分及重叠分块扩散实验；然后跨节点并行。
+- [ ] 角色参考图一致性、分镜、图生视频、Wan2.2 5B 等后续评估。
+
+### C — 专业 AI
+
+- [ ] 检查 #7 DeepSeek 长输出和三个模型的原始代码/截图，判定输出完整性与功能。
+- [ ] 开设隔离 JS/TS UI 交互测试，不在带凭据的主机执行不可信生成代码；支持模拟发送、搜索、切页，自动编译及错误反馈。
+- [ ] 核对 Open Design 正式规范后再冻结 design tokens 和五种尺寸。
+- [ ] 增加有权使用的专业训练样本、独立测试集与视觉评分；迭代 SFT/蒸馏/反馈训练，禁止把小样本实验称作完整蒸馏。
+- [ ] 千问/DeepSeek 低内存分片训练；比较模型质量和资源需求后选主模型，不预先断言胜负。
+
+## 6. 接续操作规范（给下一次会话 / Codex / Work）
+
+1. 打开此 README，再打开 [Actions](https://github.com/trade3403/gputocup/actions) 与 [Pull requests](https://github.com/trade3403/gputocup/pulls)。逐一检查运行中的 CI 与失败日志。
+2. 根据任务选正确分支及其 PR，读取实际源代码和最新 commit；不要在 main 重新创建已存在的实现。
+3. 优先处理 A 线路 P0；B/C 独立进行。新实验先复用现有基准，提交后确认实际 CI run ID。
+4. 成功时记录真实指标、输出及边界；失败时记录报错与修复 commit。CI Job 成功不等于模型质量验收通过。
+5. 每次里程碑、修复提交或状态更新后维护 main 的本 README，补充最新 run 链接和接续任务；保留历史基准与失败原因。
+6. GitHub artifacts 当前多数仅保留7天（跨机请求/响应3天），并非永久档案。需要长期保留的原图、视频、报告及时下载到用户自有存储或另行归档；不要将未经验证的临时 sandbox 路径作为永久链接。
+7. 所有实现尚需审查，禁止自动合并未经验证的 PR。不得声称后台持续研发；以真实已提交的代码及 CI 为准。
+
+可直接复制给新会话的指令：
+
+> 请打开 https://github.com/trade3403/gputocup 首页 README，按研发接续入口恢复三条独立线路。先检查最新 Actions/PR/分支及失败日志，不重复已经完成或运行中的实验；优先推进核心算法 P0，保持纯 CPU 和质量优先，不购买 GPU，完成实际提交后更新 README 任务状态、测试结果和下一步。
