@@ -251,3 +251,14 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - [CPU distributed smoke](https://github.com/trade3403/gputocup/actions/runs/46244582375)：completed / success
 
 下一步：先检查 #16 CI，处理真实模型接入的报错及严格精度；同线程同主机配置串行与流水线 A/B 对照，随后授权局域网双机实测，再做多节点执行器和低通信量分片。保留 #15 9/9 成功结论，8MiB 本地TLS往返0.045125s，不推算物理LAN带宽。其他模型任务独立，不重复启动。
+
+
+### P0 PR #17：无损分块通信编码实验（2026-11-29 09:02 UTC 附近）
+
+- [PR #17](https://github.com/trade3403/gputocup/pull/17)，分支 `dev/lossless-chunk-codec`，基于未合并的 #15，提交 `684296bbcbe8f92a2b8b1062e12eae2be7509e3e`。Draft，4文件、222新增行。
+- `engine/lossless_chunk_codec.py`：1 MiB独立块、zlib level 1 无损编码候选，基于假设链路吞吐和解码速度、实测单块压缩耗时估算是否采用压缩，否则回退原始字节。每块包含原始长度及SHA256；限制解压输出、拒绝损坏/截断/尾随数据。不改动FP32张量值，不启用量化。每块尝试压缩的CPU成本即使回退也已发生；原始回退仍有41字节块头开销。
+- `tests/test_lossless_chunk_codec.py` 8项测试，涵盖精确往返、不可压缩回退、快链路回退、多块、损坏、解压膨胀、尾随流、非法参数。`experiments/benchmark_lossless_codec.py` 以合成零值/高斯FP32/稀疏FP32/随机字节各1MiB测本地编解码时间，分别估算100Mbps/1Gbps/10Gbps下通信成本。不是实际网络测量，不是实际SDXL activation。
+- [CI 46245351442](https://github.com/trade3403/gputocup/actions/runs/46245351442)：首次查询 queued，尚无测试结果。不下载模型；独立轻量CI，不重复启动高负载任务。未接入 Channel 或 SDXL，现有帧数上限不适用于直接把40次约108MB请求拆成1MiB独立Channel帧；须先设计有界消息重组/帧计数与总量限制、实际activation采样、测量解码与链路速度，再做真实FP32严格对照。不能把合成压缩率当作实际SDXL减流量或加速。
+- #16 [CI 46244582393](https://github.com/trade3403/gputocup/actions/runs/46244582393) 最新查询 direct=in_progress，已完成环境安装，正在执行20步直接流水线；严格验收未执行。#15/#16仍为Draft，未合并。
+- #11 [CI 46237774372](https://github.com/trade3403/gputocup/actions/runs/46237774372)：Z-Image 与 LTX仍运行中，旧FLUX失败（已有独立修复成功 #13，不重跑）。#5 [CI 46236786388](https://github.com/trade3403/gputocup/actions/runs/46236786388)：Wan 17/81帧仍运行中。
+- 接续优先：查 #16 最终报告与严格验收，若失败按日志修复；若成功做同一主机/线程/模型串行与流水线A/B。检查 #17 轻量CI和真实报告；再设计自适应跳过不可压缩块试验、实际activation成本评估、消息级流控，以及V2真实节点资源探测。未配置物理LAN。
