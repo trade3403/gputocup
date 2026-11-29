@@ -688,3 +688,7 @@ PR #46 run 46260405190 success artifact 15309484865. Mean baseline/NODELAY/fused
 
 ### Partition sweep verified; planner prototype
 PR #47 run 46261000449 success artifact 15310530185. Mean decode single hybrid/2+10/4+8/6+6/8+4/10+2: 52.5105/53.6881/50.32365/52.74145/51.07/50.09595 tok/s. All five greedy tokens matched in ten trials. 4+8 lowest maximum RSS 272884 KiB vs single 495344 KiB. Loopback only. New dev/native-partition-planner exact two-node contiguous split selection with supplied memory and latency profiles, synthetic oracle and sanitizer pending; no live calibration or runtime integration yet.
+
+
+### Planner verified; measured calibration prototype
+PR #48 run 46261931584 passed native and ASan/UBSan 10000 synthetic profiles each. New dev/native-partition-calibration measures real GPT2 per-layer prefill/decode and coordinator projection with synthetic activations; selects decode split using supplied 300000000-byte payload budgets and runs existing loopback pipeline. No automatic RAM discovery, network calibration, hard RSS cap or linear planner yet. CI pending.
