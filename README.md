@@ -652,3 +652,7 @@ Draft PR #39, branch dev/native-fused-decode, head b937f89a68f5571c8f3f276d17da7
 
 ### V8 CI verified
 Run 46258502775 job 141332550754 success, artifact 15308568750. All 168 cases passed in native, scalar and sanitizer builds. Same-run two-trial GFLOPS: V7 small 5.5663/5.5552, transpose 11.7531/12.6566, V8 fused 13.3447/12.5771, OpenBLAS 24.6902/24.0912. V8 mean +6.2% vs transpose, 53.1% of OpenBLAS; second trial slightly slower than transpose, so stable speedup not established. V8 explicit scratch 0 vs 35840 bytes, peak RSS not reduced. All native rows bit-exact; OpenBLAS tolerance only. Retain experimental candidate. Next investigate independent output accumulators and register pressure, isolated packing costs and cache search; no model-level claim.
+
+
+### OpenBLAS backend integration (draft PR #40)
+Branch dev/openblas-backend. Native C++17 CBLAS adapter, explicit strict fallback, process-wide thread budget, standalone CMake target, 36 synthetic local output-channel shard cases, 1/2-thread CI and sanitizers. No explicit full weight copy by adapter; library internal memory not yet measured. Model runtime/network integration and real model validation pending. Preserve V1–V8 as experimental/strict candidates.
