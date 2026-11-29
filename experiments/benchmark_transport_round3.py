@@ -52,7 +52,12 @@ def pair(root,size,reuse,report):
     p.start()
     wr.close();rw.close()
     try:
-        payload=random.Random(42).randbytes(size)
+        # Fill a bounded chunk at a time to avoid a full-size temporary integer.
+        rng=random.Random(42)
+        payload=bytearray(size)
+        for offset in range(0,size,1024**2):
+            n=min(1024**2,size-offset)
+            payload[offset:offset+n]=rng.randbytes(n)
         buf=bytearray(size) if reuse else None
         assert rd.poll(60)
         with connect("127.0.0.1",rd.recv(),context(root,False),"localhost",timeout=60) as conn:
