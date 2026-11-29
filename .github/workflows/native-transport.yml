@@ -1,0 +1,65 @@
+name: Transport round 7 native C++ comparison
+on:
+  pull_request:
+    paths:
+      - 'engine/native/**'
+      - 'experiments/benchmark_native_transport.cpp'
+      - 'experiments/benchmark_native_controls.py'
+      - 'tests/test_native_transport.cpp'
+      - '.github/workflows/native-transport.yml'
+permissions:
+  contents: read
+env:
+  CUDA_VISIBLE_DEVICES: ""
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile and test native C++17
+        run: |
+          set -euo pipefail
+          mkdir -p results/native
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror tests/test_native_transport.cpp -o /tmp/native-test
+          /tmp/native-test
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror experiments/benchmark_native_transport.cpp -o /tmp/native-bench
+          g++ --version > results/native/compiler.txt
+          lscpu > results/native/cpu.txt
+      - name: Install comparison runtimes
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends openmpi-bin libopenmpi-dev
+          mpicc -O2 -Wall -Wextra experiments/benchmark_mpi_transport.c -o /tmp/mpi-bench
+      - name: Same runner reverse order plaintext comparisons
+        run: |
+          set -euo pipefail
+          cpp() { timeout 120s /tmp/native-bench "$1" "$2"; }
+          py() { timeout 180s python -m experiments.benchmark_native_controls "$1" "$2"; }
+          mpi() { timeout 120s mpirun -np 2 --bind-to none --mca pml ob1 --mca btl self,tcp --mca btl_tcp_if_include lo /tmp/mpi-bench MPI_TCP "$1"; }
+          {
+            cpp chunk 1
+            cpp gather 1
+            py python 1
+            py gloo 1
+            mpi 1
+            mpi 2
+            py gloo 2
+            py python 2
+            cpp gather 2
+            cpp chunk 2
+          } | tee results/native/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-transport-results
+          path: results/native/
+          retention-days: 7
