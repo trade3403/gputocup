@@ -3,10 +3,11 @@
 #undef main
 #include "../engine/native/partition_planner.hpp"
 #include <iomanip>
+#include "../engine/native/node_budget.hpp"
 double median(std::vector<double> x){std::sort(x.begin(),x.end());return x[x.size()/2];}
 template<class F> double timed(F f){auto a=std::chrono::steady_clock::now();f();return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-a).count();}
 int main(int argc,char** argv){
- if(argc!=3)return 2;uint64_t budget=std::stoull(argv[1]);bool coordinator=std::string(argv[2])=="coordinator";if(!coordinator&&std::string(argv[2])!="worker")return 2;
+ if(argc!=3)return 2;uint64_t budget=linux_budget(std::stoull(argv[1]),32ULL*1024*1024);if(!budget)return 2;bool coordinator=std::string(argv[2])=="coordinator";if(!coordinator&&std::string(argv[2])!="worker")return 2;
  configure_blas_threads(1);NodeProfile pre{budget,0,0,{},{}},dec=pre;
  constexpr uint64_t layer_bytes=(12*d*d+13*d)*4+16*2*d*4;
  for(int i=0;i<12;++i){Stage s(i,i+1);std::vector<double> p,q;for(int trial=0;trial<6;++trial){s.caches[0].reset();std::vector<float> x(4*d,.01f),y(d,.02f);double a=timed([&]{x=s.run(std::move(x),4);});double b=timed([&]{y=s.run(std::move(y),1);});if(trial){p.push_back(a);q.push_back(b);}}
