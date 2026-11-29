@@ -47,10 +47,13 @@ class PipelineTests(unittest.TestCase):
             run_pipeline(1,1,3,2,lambda i:bytearray(1),lambda p:None)
 
     def test_propagates_exchange_failure(self):
+        calls=[]
         def fail(p):
+            calls.append(p)
             raise OSError("connection lost")
         with self.assertRaisesRegex(OSError,"connection lost"):
             run_pipeline(4,1,3,2,lambda i:b"x",fail)
+        self.assertEqual(calls,[b"x"])
 
 if __name__=="__main__":
     unittest.main()
