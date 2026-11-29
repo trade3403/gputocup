@@ -1,0 +1,764 @@
+name: Full SDXL 20-step cross-VM generation
+on:
+  pull_request:
+    paths:
+      - 'experiments/sdxl_full_cross.py'
+      - '.github/workflows/sdxl-full-cross.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  CUDA_VISIBLE_DEVICES: ""
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  HF_HUB_DISABLE_XET: "1"
+  HF_HUB_DOWNLOAD_TIMEOUT: "180"
+jobs:
+  coordinator:
+    name: Runner A persistent down-mid plus scheduler and VAE
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy
+          python -m py_compile experiments/sdxl_full_cross.py
+          mkdir -p exchange/full
+          pip freeze > exchange/full/dependencies.txt
+          lscpu > exchange/full/cpu.txt
+      - name: Start persistent coordinator
+        run: |
+          nohup bash -c 'python -u experiments/sdxl_full_cross.py coordinator; echo $? > exchange/full/process.exit' > exchange/full/process.log 2>&1 < /dev/null &
+      - name: Set up bounded local handshake
+        run: |
+          cat > /tmp/wait-ready <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          for i in $(seq 1 240); do
+            if [ -f "$1" ]; then exit 0; fi
+            if [ -f exchange/full/process.exit ]; then cat exchange/full/process.log; exit 1; fi
+            sleep 5
+          done
+          tail -100 exchange/full/process.log
+          exit 1
+          EOF
+          chmod +x /tmp/wait-ready
+          cat > /tmp/receive-artifact <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          for i in $(seq 1 240); do
+            if [ -f exchange/full/process.exit ] && [ "$(cat exchange/full/process.exit)" != 0 ]; then
+              cat exchange/full/process.log; exit 1
+            fi
+            rm -rf "$2"
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$1" --dir "$2"; then
+              touch "$3"; exit 0
+            fi
+            sleep 5
+          done
+          tail -100 exchange/full/process.log
+          exit 1
+          EOF
+          chmod +x /tmp/receive-artifact
+      - name: Wait for request-01
+        run: /tmp/wait-ready exchange/full/request-01.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-01
+          path: exchange/full/request-01/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-01
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-01" exchange/full/response-01 exchange/full/response-01.received
+      - name: Wait for request-02
+        run: /tmp/wait-ready exchange/full/request-02.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-02
+          path: exchange/full/request-02/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-02
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-02" exchange/full/response-02 exchange/full/response-02.received
+      - name: Wait for request-03
+        run: /tmp/wait-ready exchange/full/request-03.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-03
+          path: exchange/full/request-03/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-03
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-03" exchange/full/response-03 exchange/full/response-03.received
+      - name: Wait for request-04
+        run: /tmp/wait-ready exchange/full/request-04.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-04
+          path: exchange/full/request-04/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-04
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-04" exchange/full/response-04 exchange/full/response-04.received
+      - name: Wait for request-05
+        run: /tmp/wait-ready exchange/full/request-05.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-05
+          path: exchange/full/request-05/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-05
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-05" exchange/full/response-05 exchange/full/response-05.received
+      - name: Wait for request-06
+        run: /tmp/wait-ready exchange/full/request-06.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-06
+          path: exchange/full/request-06/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-06
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-06" exchange/full/response-06 exchange/full/response-06.received
+      - name: Wait for request-07
+        run: /tmp/wait-ready exchange/full/request-07.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-07
+          path: exchange/full/request-07/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-07
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-07" exchange/full/response-07 exchange/full/response-07.received
+      - name: Wait for request-08
+        run: /tmp/wait-ready exchange/full/request-08.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-08
+          path: exchange/full/request-08/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-08
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-08" exchange/full/response-08 exchange/full/response-08.received
+      - name: Wait for request-09
+        run: /tmp/wait-ready exchange/full/request-09.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-09
+          path: exchange/full/request-09/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-09
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-09" exchange/full/response-09 exchange/full/response-09.received
+      - name: Wait for request-10
+        run: /tmp/wait-ready exchange/full/request-10.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-10
+          path: exchange/full/request-10/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-10" exchange/full/response-10 exchange/full/response-10.received
+      - name: Wait for request-11
+        run: /tmp/wait-ready exchange/full/request-11.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-11
+          path: exchange/full/request-11/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-11
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-11" exchange/full/response-11 exchange/full/response-11.received
+      - name: Wait for request-12
+        run: /tmp/wait-ready exchange/full/request-12.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-12
+          path: exchange/full/request-12/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-12" exchange/full/response-12 exchange/full/response-12.received
+      - name: Wait for request-13
+        run: /tmp/wait-ready exchange/full/request-13.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-13
+          path: exchange/full/request-13/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-13
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-13" exchange/full/response-13 exchange/full/response-13.received
+      - name: Wait for request-14
+        run: /tmp/wait-ready exchange/full/request-14.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-14
+          path: exchange/full/request-14/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-14" exchange/full/response-14 exchange/full/response-14.received
+      - name: Wait for request-15
+        run: /tmp/wait-ready exchange/full/request-15.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-15
+          path: exchange/full/request-15/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-15" exchange/full/response-15 exchange/full/response-15.received
+      - name: Wait for request-16
+        run: /tmp/wait-ready exchange/full/request-16.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-16
+          path: exchange/full/request-16/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-16
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-16" exchange/full/response-16 exchange/full/response-16.received
+      - name: Wait for request-17
+        run: /tmp/wait-ready exchange/full/request-17.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-17
+          path: exchange/full/request-17/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-17" exchange/full/response-17 exchange/full/response-17.received
+      - name: Wait for request-18
+        run: /tmp/wait-ready exchange/full/request-18.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-18
+          path: exchange/full/request-18/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-18
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-18" exchange/full/response-18 exchange/full/response-18.received
+      - name: Wait for request-19
+        run: /tmp/wait-ready exchange/full/request-19.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-19
+          path: exchange/full/request-19/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-19
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-19" exchange/full/response-19 exchange/full/response-19.received
+      - name: Wait for request-20
+        run: /tmp/wait-ready exchange/full/request-20.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-request-20
+          path: exchange/full/request-20/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - name: Receive response-20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-response-20" exchange/full/response-20 exchange/full/response-20.received
+      - name: Verify coordinator completion
+        run: |
+          for i in $(seq 1 240); do
+            if [ -f exchange/full/process.exit ]; then
+              cat exchange/full/process.log
+              test "$(cat exchange/full/process.exit)" = 0
+              test -f exchange/full/coordinator/report.json
+              exit 0
+            fi
+            sleep 5
+          done
+          tail -100 exchange/full/process.log
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-${{ github.run_attempt }}-coordinator-report
+          path: |
+            exchange/full/coordinator/
+            exchange/full/process.log
+            exchange/full/process.exit
+            exchange/full/dependencies.txt
+            exchange/full/cpu.txt
+          retention-days: 7
+  worker:
+    name: Runner B persistent up-output
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy
+          python -m py_compile experiments/sdxl_full_cross.py
+          mkdir -p exchange/full
+          pip freeze > exchange/full/dependencies.txt
+          lscpu > exchange/full/cpu.txt
+      - name: Start persistent worker
+        run: |
+          nohup bash -c 'python -u experiments/sdxl_full_cross.py worker; echo $? > exchange/full/process.exit' > exchange/full/process.log 2>&1 < /dev/null &
+      - name: Set up bounded local handshake
+        run: |
+          cat > /tmp/wait-ready <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          for i in $(seq 1 240); do
+            if [ -f "$1" ]; then exit 0; fi
+            if [ -f exchange/full/process.exit ]; then cat exchange/full/process.log; exit 1; fi
+            sleep 5
+          done
+          tail -100 exchange/full/process.log
+          exit 1
+          EOF
+          chmod +x /tmp/wait-ready
+          cat > /tmp/receive-artifact <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          for i in $(seq 1 240); do
+            if [ -f exchange/full/process.exit ] && [ "$(cat exchange/full/process.exit)" != 0 ]; then
+              cat exchange/full/process.log; exit 1
+            fi
+            rm -rf "$2"
+            if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$1" --dir "$2"; then
+              touch "$3"; exit 0
+            fi
+            sleep 5
+          done
+          tail -100 exchange/full/process.log
+          exit 1
+          EOF
+          chmod +x /tmp/receive-artifact
+      - name: Receive request-01
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-01" exchange/full/request-01 exchange/full/request-01.received
+      - name: Wait for response-01
+        run: /tmp/wait-ready exchange/full/response-01.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-01
+          path: exchange/full/response-01/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-01
+      - name: Receive request-02
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-02" exchange/full/request-02 exchange/full/request-02.received
+      - name: Wait for response-02
+        run: /tmp/wait-ready exchange/full/response-02.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-02
+          path: exchange/full/response-02/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-02
+      - name: Receive request-03
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-03" exchange/full/request-03 exchange/full/request-03.received
+      - name: Wait for response-03
+        run: /tmp/wait-ready exchange/full/response-03.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-03
+          path: exchange/full/response-03/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-03
+      - name: Receive request-04
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-04" exchange/full/request-04 exchange/full/request-04.received
+      - name: Wait for response-04
+        run: /tmp/wait-ready exchange/full/response-04.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-04
+          path: exchange/full/response-04/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-04
+      - name: Receive request-05
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-05" exchange/full/request-05 exchange/full/request-05.received
+      - name: Wait for response-05
+        run: /tmp/wait-ready exchange/full/response-05.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-05
+          path: exchange/full/response-05/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-05
+      - name: Receive request-06
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-06" exchange/full/request-06 exchange/full/request-06.received
+      - name: Wait for response-06
+        run: /tmp/wait-ready exchange/full/response-06.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-06
+          path: exchange/full/response-06/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-06
+      - name: Receive request-07
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-07" exchange/full/request-07 exchange/full/request-07.received
+      - name: Wait for response-07
+        run: /tmp/wait-ready exchange/full/response-07.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-07
+          path: exchange/full/response-07/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-07
+      - name: Receive request-08
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-08" exchange/full/request-08 exchange/full/request-08.received
+      - name: Wait for response-08
+        run: /tmp/wait-ready exchange/full/response-08.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-08
+          path: exchange/full/response-08/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-08
+      - name: Receive request-09
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-09" exchange/full/request-09 exchange/full/request-09.received
+      - name: Wait for response-09
+        run: /tmp/wait-ready exchange/full/response-09.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-09
+          path: exchange/full/response-09/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-09
+      - name: Receive request-10
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-10" exchange/full/request-10 exchange/full/request-10.received
+      - name: Wait for response-10
+        run: /tmp/wait-ready exchange/full/response-10.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-10
+          path: exchange/full/response-10/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-10
+      - name: Receive request-11
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-11" exchange/full/request-11 exchange/full/request-11.received
+      - name: Wait for response-11
+        run: /tmp/wait-ready exchange/full/response-11.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-11
+          path: exchange/full/response-11/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-11
+      - name: Receive request-12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-12" exchange/full/request-12 exchange/full/request-12.received
+      - name: Wait for response-12
+        run: /tmp/wait-ready exchange/full/response-12.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-12
+          path: exchange/full/response-12/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-12
+      - name: Receive request-13
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-13" exchange/full/request-13 exchange/full/request-13.received
+      - name: Wait for response-13
+        run: /tmp/wait-ready exchange/full/response-13.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-13
+          path: exchange/full/response-13/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-13
+      - name: Receive request-14
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-14" exchange/full/request-14 exchange/full/request-14.received
+      - name: Wait for response-14
+        run: /tmp/wait-ready exchange/full/response-14.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-14
+          path: exchange/full/response-14/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-14
+      - name: Receive request-15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-15" exchange/full/request-15 exchange/full/request-15.received
+      - name: Wait for response-15
+        run: /tmp/wait-ready exchange/full/response-15.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-15
+          path: exchange/full/response-15/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-15
+      - name: Receive request-16
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-16" exchange/full/request-16 exchange/full/request-16.received
+      - name: Wait for response-16
+        run: /tmp/wait-ready exchange/full/response-16.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-16
+          path: exchange/full/response-16/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-16
+      - name: Receive request-17
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-17" exchange/full/request-17 exchange/full/request-17.received
+      - name: Wait for response-17
+        run: /tmp/wait-ready exchange/full/response-17.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-17
+          path: exchange/full/response-17/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-17
+      - name: Receive request-18
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-18" exchange/full/request-18 exchange/full/request-18.received
+      - name: Wait for response-18
+        run: /tmp/wait-ready exchange/full/response-18.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-18
+          path: exchange/full/response-18/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-18
+      - name: Receive request-19
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-19" exchange/full/request-19 exchange/full/request-19.received
+      - name: Wait for response-19
+        run: /tmp/wait-ready exchange/full/response-19.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-19
+          path: exchange/full/response-19/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-19
+      - name: Receive request-20
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: /tmp/receive-artifact "full-$GITHUB_RUN_ATTEMPT-request-20" exchange/full/request-20 exchange/full/request-20.received
+      - name: Wait for response-20
+        run: /tmp/wait-ready exchange/full/response-20.ready
+      - uses: actions/upload-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-response-20
+          path: exchange/full/response-20/
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+      - run: rm -rf exchange/full/response-20
+      - name: Verify worker completion
+        run: |
+          for i in $(seq 1 240); do
+            if [ -f exchange/full/process.exit ]; then
+              cat exchange/full/process.log
+              test "$(cat exchange/full/process.exit)" = 0
+              test -f exchange/full/worker/report.json
+              exit 0
+            fi
+            sleep 5
+          done
+          tail -100 exchange/full/process.log
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-${{ github.run_attempt }}-worker-report
+          path: |
+            exchange/full/worker/
+            exchange/full/process.log
+            exchange/full/process.exit
+            exchange/full/dependencies.txt
+            exchange/full/cpu.txt
+          retention-days: 7
+  compare:
+    name: Compare full image and latents with prior matched SDXL
+    needs: [coordinator, worker]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-coordinator-report
+          path: full-a
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-${{ github.run_attempt }}-worker-report
+          path: full-b
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdxl-memory-baseline
+          path: baseline
+          run-id: 46235175226
+          github-token: ${{ github.token }}
+      - name: Verify 20 steps and strict numerical parity
+        run: |
+          mkdir -p comparison
+          python - <<'PY'
+          import json, math
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image
+          a,b=[json.loads(next(Path(root).rglob("report.json")).read_text()) for root in ("full-a","full-b")]
+          assert a["boot"]!=b["boot"] and a["peer_boot"]==b["boot"] and b["peer_boot"]==a["boot"]
+          assert a["run"]==b["run"] and a["attempt"]==b["attempt"] and a["revision"]==b["revision"]
+          assert [s["step"] for s in a["steps"]]==[s["step"] for s in b["steps"]]==list(range(1,21))
+          x,y=[np.asarray(Image.open(next(Path(root).rglob("sdxl-1024.png"))).convert("RGB"),dtype=np.float64) for root in ("baseline","full-a")]
+          u,v=[np.load(next(Path(root).rglob("latents.npy")),allow_pickle=False).astype(np.float64) for root in ("baseline","full-a")]
+          assert x.shape==y.shape==(1024,1024,3) and u.shape==v.shape==(1,4,128,128)
+          assert np.isfinite(v).all()
+          d=np.abs(x-y); mse=float(np.mean(d*d))
+          q=dict(pixel_exact=bool(np.array_equal(x,y)),latent_exact=bool(np.array_equal(u,v)),
+                 pixel_max_abs=float(d.max()),pixel_mae=float(d.mean()),psnr_db=None if mse==0 else 20*math.log10(255/math.sqrt(mse)),
+                 latent_max_abs=float(np.abs(u-v).max()),latent_mae=float(np.abs(u-v).mean()),nodes=[a,b])
+          Path("comparison/report.json").write_text(json.dumps(q,indent=2))
+          Image.fromarray(np.concatenate([x,y],axis=1).astype(np.uint8)).save("comparison/side-by-side.png")
+          print(json.dumps(q,indent=2))
+          assert q["pixel_exact"] and q["latent_exact"], "strict equality failed; generation outputs retained"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-sdxl-quality-comparison
+          path: comparison/
+          retention-days: 7
