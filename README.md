@@ -249,3 +249,5 @@ Qwen cached CI 46265927986 success: 3 GiB MemoryMax, no swap. BLAS 4.78028 tok/s
 Qwen three-rank CI 46266244422 success: ends 1,2,24; BLAS 4.02246, native 11.1169, hybrid 10.9813, distributed 10.7711 tok/s. Hybrid RSS 1938732 KiB; ranks 598124/65184/1289188 KiB; max abs 4.1008e-05 identical to hybrid; 5/5 tokens, 100472 application bytes. Same runner loopback, estimated planner costs, four timed decode steps. Next larger Qwen model; physical LAN and long context pending.
 
 Qwen 1.5B CI 46266527196 passed: BLAS 1.2916, native 2.84614, hybrid 2.76824, distributed 2.75568 tok/s; hybrid RSS 6039976 KiB; ranks 1103244/190592/4761704 KiB; ends 1,2,28; max abs 5.6278e-05, 5/5 tokens. Same runner, estimated planner, four timed decode steps. Next DeepSeek R1 Distill Qwen 1.5B.
+
+DeepSeek R1 Distill Qwen 1.5B CI 46267427532 passed after untied output head fix. BLAS 1.30826, native 2.81696, hybrid 2.80682, distributed 2.80553 tok/s; hybrid RSS 6951412 KiB; ranks 2014900/190596/4761716 KiB; ends 1,2,28; 5/5 tokens, max abs 0.000166059. Same runner, estimated costs, four timed decode steps. Next Llama architecture acceptance.
