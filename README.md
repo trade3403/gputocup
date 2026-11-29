@@ -656,3 +656,7 @@ Run 46258502775 job 141332550754 success, artifact 15308568750. All 168 cases pa
 
 ### OpenBLAS backend integration (draft PR #40)
 Branch dev/openblas-backend. Native C++17 CBLAS adapter, explicit strict fallback, process-wide thread budget, standalone CMake target, 36 synthetic local output-channel shard cases, 1/2-thread CI and sanitizers. No explicit full weight copy by adapter; library internal memory not yet measured. Model runtime/network integration and real model validation pending. Preserve V1–V8 as experimental/strict candidates.
+
+
+### Real model OpenBLAS replay PR #41
+Branch dev/openblas-model-replay, head f80d15721c88330036b0d2517020ffc071cf70fa. GPT2 pinned checkpoint, first attention QKV projection, 4x768 activation and 2304x768 real weights; Python only exports validation fixture, C++ executes OpenBLAS and strict paths, checks PyTorch bias-removed reference tolerance and timings. Not full inference, RSS cumulative, no LAN. PR #40 latest run 46258893994 single-thread success, two-thread in progress at query. PR #41 results pending.
