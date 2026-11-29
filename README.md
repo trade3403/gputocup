@@ -379,3 +379,10 @@ SDXL请求尺寸第一/二轮有效往返吞吐分别487.43→596.77、494.01→
 | 108115920 bytes | 4971.652977 | 4909.100914 | 4973.177849 | 5017.630205 |
 
 8MiB总wall降低约1.52%–4.81%；SDXL请求尺寸第一轮降低1.26%、第二轮增加0.89%，没有稳定提速；1KiB异步耗时约2.17倍。SDXL请求尺寸主进程峰值RSS同步236228–236268 KiB、异步341716–341932 KiB（增加约103MiB）；8MiB增加约8MiB。大包第一轮client CPU 4.139673→4.150860s，第二轮4.153697→4.212932s。合成负载下异步通信和计算争用资源，exchange累计时间变长；根因尚需分项验证。当前启发式choose_depth建议8MiB与大包都用深度2，但大包收益不稳定，不能设为默认；应加入实际成对校准、最小收益门槛及内存代价，默认同步。下一步优先研究#17无损压缩V2的低成本采样/早期拒绝、实测编解码成本，和真实activation的可压缩性；继续研究MPI/Gloo直接张量路径，不能把合成实验结论当真实模型或LAN结论。#22未合并，#16严格精度待修复；LTX、Wan17/81帧最新查询仍运行。
+
+
+### PR #23：第五轮通信优化——自适应无损压缩V2（2026-11-29）
+
+[PR #23](https://github.com/trade3403/gputocup/pull/23)，分支 `dev/codec-v2-adaptive-sampling`，基于 #17，提交 `643241f576d99ddd2213fd0b8e0b825fe308e5e3`，Draft，5文件226行。实际读取LZ4 `lib/lz4.c`（blob 220f2aaf83c5d3ad0b444f11f521adaa25859d09）的跳跃搜索机制，借鉴减少不可压缩输入的无效处理；独立zlib实现，未复制LZ4源码，zstd源码读取失败。[研究笔记](https://github.com/trade3403/gputocup/blob/dev/codec-v2-adaptive-sampling/docs/transport-round5-upstream.md)。新增四处分散4KiB采样、98%采样比率阈值、10%成本余量和解压成本下界提前拒绝；保留V1帧格式、SHA256、有界解码及完整试算后的收益判断。参数为实验启发式，可能漏掉远距离重复或局部可压缩区域，不改变原始字节。
+
+[CI 46250033279](https://github.com/trade3403/gputocup/actions/runs/46250033279) 首查in_progress；原V1 8项+V2 7项回归；raw/V1/V2三组、6种合成1MiB数据、100Mbps/1Gbps/10Gbps假设链路、两轮反序每组5次，总540次正式编码/解码；实测本机编解码，校准解压速度，网络耗时仍是估算。尚未接入Channel或SDXL，不宣称实际LAN或模型加速。下一步取报告，分析误拒绝及CPU成本、真实activation，按收益选择后端。#16严格精度失败仍待修复。LTX-Video 2B [CI 46237774372](https://github.com/trade3403/gputocup/actions/runs/46237774372) job141267503512 已失败，日志显示145分钟timeout退出码124，非已证实OOM；不重复启动原长任务，先诊断。Wan17/81帧最近查询仍运行，旧FLUX失败已有修复版成功。
