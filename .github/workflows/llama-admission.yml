@@ -1,0 +1,32 @@
+name: Distributed Llama resource admission
+on:
+  pull_request:
+    paths:
+      - 'engine/llama_admission.py'
+      - 'tests/test_llama_admission.py'
+      - '.github/workflows/llama-admission.yml'
+permissions:
+  contents: read
+jobs:
+  admission:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fixed-topology memory admission regression
+        run: |
+          set -o pipefail
+          mkdir -p results/llama-admission
+          python -m unittest discover -s tests -p test_llama_admission.py -v 2>&1 | tee results/llama-admission/tests.log
+          python -m engine.llama_admission | tee results/llama-admission/plan.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llama-admission-report
+          path: results/llama-admission/
+          retention-days: 7
