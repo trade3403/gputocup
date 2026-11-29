@@ -247,3 +247,5 @@ CI 46265665320 success. Qwen2.5-0.5B FP32 full prefix recompute: OpenBLAS 3.0902
 Qwen cached CI 46265927986 success: 3 GiB MemoryMax, no swap. BLAS 4.78028 tok/s RSS 1939520 KiB error 2.69413e-05; native 9.63681 RSS 1938320 error 0.000105858; hybrid 9.73481 RSS 1939516 error 3.71933e-05. All 5/5 tokens; four timed decode steps, one trial each. Hybrid 2.04x BLAS; not long-context or physical distributed acceptance. Next: partition Qwen weights and caches across nodes.
 
 Qwen three-rank CI 46266244422 success: ends 1,2,24; BLAS 4.02246, native 11.1169, hybrid 10.9813, distributed 10.7711 tok/s. Hybrid RSS 1938732 KiB; ranks 598124/65184/1289188 KiB; max abs 4.1008e-05 identical to hybrid; 5/5 tokens, 100472 application bytes. Same runner loopback, estimated planner costs, four timed decode steps. Next larger Qwen model; physical LAN and long context pending.
+
+Qwen 1.5B CI 46266527196 passed: BLAS 1.2916, native 2.84614, hybrid 2.76824, distributed 2.75568 tok/s; hybrid RSS 6039976 KiB; ranks 1103244/190592/4761704 KiB; ends 1,2,28; max abs 5.6278e-05, 5/5 tokens. Same runner, estimated planner, four timed decode steps. Next DeepSeek R1 Distill Qwen 1.5B.
