@@ -1,0 +1,97 @@
+name: Upstream CPU engine comparison
+on:
+  pull_request:
+    paths:
+      - 'experiments/upstream_llama.py'
+      - '.github/workflows/upstream-cpu.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sdxl:
+    name: stable-diffusion.cpp SDXL CPU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "4"
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "180"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build pinned CPU source
+        run: |
+          mkdir -p results/sdxl
+          (lscpu; free -h; df -h .) > results/sdxl/environment.txt
+          git clone https://github.com/leejet/stable-diffusion.cpp.git upstream-sd
+          git -C upstream-sd checkout 3d0df004429e5fe2f3bd0005873721ece7c0a3ea
+          git -C upstream-sd submodule update --init --recursive
+          git -C upstream-sd rev-parse HEAD > results/sdxl/source-commit.txt
+          cmake -S upstream-sd -B upstream-sd/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build upstream-sd/build --config Release -j 4
+          upstream-sd/build/bin/sd-cli --help > results/sdxl/cli-help.txt 2>&1 || true
+      - name: Download pinned original SDXL checkpoint
+        run: |
+          python -m pip install huggingface-hub==0.34.4 pillow
+          python - <<'PY'
+          from huggingface_hub import hf_hub_download
+          from pathlib import Path
+          p=hf_hub_download("stabilityai/stable-diffusion-xl-base-1.0","sd_xl_base_1.0.safetensors",revision="462165984030d82259a11f4367a4eed129e94a7b")
+          Path("results/sdxl/model-path.txt").write_text(p)
+          PY
+      - name: Generate 1024px image and measure peak memory
+        run: |
+          set -o pipefail
+          /usr/bin/time -v -o results/sdxl/time.txt upstream-sd/build/bin/sd-cli -m "$(cat results/sdxl/model-path.txt)" -p "anime manga illustration, adult traveler, short silver hair, green eyes, navy blue cloak with gold clasp, brown leather satchel, clean detailed line art, standing on a stone bridge at sunrise, river, mountain landscape" -n "blurry, distorted, low quality, extra fingers" -W 1024 -H 1024 --steps 20 --cfg-scale 7 --seed 42 --sampling-method euler --scheduler discrete --type f16 --vae-tiling -t 4 -o results/sdxl/image.png 2>&1 | tee results/sdxl/generation.log
+          python - <<'PY'
+          from PIL import Image
+          im=Image.open("results/sdxl/image.png")
+          assert im.size==(1024,1024)
+          im.verify()
+          PY
+          cat results/sdxl/time.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-sdxl
+          path: results/
+          retention-days: 7
+  llama:
+    name: Distributed Llama Qwen3 8B CPU
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CUDA_VISIBLE_DEVICES: ""
+      HF_HUB_DISABLE_XET: "1"
+      HF_HUB_DOWNLOAD_TIMEOUT: "180"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build pinned CPU source
+        run: |
+          mkdir -p results/llama
+          (lscpu; free -h; df -h .) > results/llama/environment.txt
+          git clone https://github.com/b4rtaz/distributed-llama.git upstream-llama
+          git -C upstream-llama checkout 56b665c9bd36d57c1559f3e0644f528b66552cfa
+          git -C upstream-llama submodule update --init --recursive
+          git -C upstream-llama rev-parse HEAD > results/llama/source-commit.txt
+          make -C upstream-llama -j 4 dllama
+      - name: Test single and two process split inference
+        run: |
+          python -m pip install huggingface-hub==0.34.4
+          python -u experiments/upstream_llama.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-llama
+          path: results/
+          retention-days: 7
