@@ -243,3 +243,5 @@ CI 46265257491 success. Three network namespaces, systemd MemoryMax 4/8/16 GiB, 
 
 ## Stage 10 Qwen first gate
 CI 46265665320 success. Qwen2.5-0.5B FP32 full prefix recompute: OpenBLAS 3.09026 tok/s, RSS 1939036 KiB, max abs 2.71797e-05; native strict 0.932556 tok/s, RSS 1938152 KiB, max abs 0.000115395. Both 5/5 tokens. Prefer BLAS for this workload. Next cached decode comparison, then distributed model acceptance. No hard memory cap or long context acceptance yet.
+
+Qwen cached CI 46265927986 success: 3 GiB MemoryMax, no swap. BLAS 4.78028 tok/s RSS 1939520 KiB error 2.69413e-05; native 9.63681 RSS 1938320 error 0.000105858; hybrid 9.73481 RSS 1939516 error 3.71933e-05. All 5/5 tokens; four timed decode steps, one trial each. Hybrid 2.04x BLAS; not long-context or physical distributed acceptance. Next: partition Qwen weights and caches across nodes.
