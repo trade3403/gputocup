@@ -610,3 +610,17 @@ V3预打包ragged两轮稳超本轮OpenBLAS约11.6%/7.3%，decode严格预打包
 ### PR #35：C++张量阶段4——OpenBLAS ISA宽度与FMA控制变量实验（2026-11-29）
 
 [PR #35](https://github.com/trade3403/gputocup/pull/35)，分支 `dev/native-fp32-isa-study`，基于 #34，head `fd815c455d5ab00b62683c0a07789155cf25a209`，Draft，5文件283行。重新实际读取 OpenBLAS Haswell汇编 blob 76ea12fee7d1bf4dd5df6c157ce03d60ee25239b (158–215、1251–1327) 及 level3 driver blob b1451b09ee52393912872ddc30670d433ce20a6b (315–435)。实际下载并解压#34 artifact15308172565，检查 cpu.txt、openblas-version.txt、disassembly.txt：Xeon 6975P-C支持AVX512F，发行版OpenBLAS 0.3.26+ds-1ubuntu0.1；`packed_apply<6>` 0x6bf2–0x6c87连续vmulps/vaddps，使用ymm0–15，不能由栈引用直接判定热循环spill（包括尾部暂存及函数边界）；尚不知上轮OpenBLAS实际dispatch核心。新增 `engine/native/fp32_isa_study.hpp` 固定6×16输出块、K-major A/W打包、35KiB显式scratch，不复制整权重，独立比较256/512位严格与FMA微内核，保留K顺序，严格不收缩并逐位验收，FMA另走原FP64误差容限，非逐位保证。AVX2-only编译对照、native编译对照、OpenBLAS默认及Haswell环境请求（记录openblas_get_corename实际值，不假定生效）；五形状、两轮反序、2预热5计时，最多450次。120随机图形、ASan/UBSan、保留可独立识别的微内核反汇编。[CI 46256829505](https://github.com/trade3403/gputocup/actions/runs/46256829505) 当前in_progress/pending。 AVX512实际覆盖依Runner支持；不宣称实际spill或硬件周期计数，静态指令数不等于动态性能；未有完整模型精度/速度、运行时ISA分派或多机验证。下一步按实际同机对照分离ISA宽度、FMA、指令调度与打包的贡献，再决定是否改写微内核/缓存策略，FMA不自动替换严格模式。
+
+
+### #35 C++张量阶段4实测完成
+
+[CI 46256829505](https://github.com/trade3403/gputocup/actions/runs/46256829505) completed/success，120随机形状及native/AVX2-only ASan/UBSan通过，70组350次计时均满足FP64容限，严格模式逐位等于顺序FP32。[报告](https://github.com/trade3403/gputocup/actions/runs/46256829505/artifacts/15308450628)。实际OpenBLAS核心默认Zen、请求Haswell成功；无study512/study512f记录，AVX512性能问题仍未解决。两轮GFLOPS：
+| 形状 | V3 stream | V4 native strict | V4 native FMA | AVX2-only strict | AVX2-only FMA | OpenBLAS Zen | OpenBLAS Haswell |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| decode | 4.95/5.03 | 5.11/5.09 | 4.97/4.99 | 4.89/4.27 | 4.91/4.86 | 5.12/5.15 | 4.59/5.18 |
+| text | 63.37/62.69 | 62.62/63.05 | 64.59/64.09 | 59.62/63.47 | 63.09/63.23 | 77.40/77.48 | 78.03/78.18 |
+| spatial | 68.48/68.81 | 67.94/67.91 | 71.40/71.48 | 69.89/69.09 | 69.82/69.55 | 88.80/86.82 | 91.81/92.52 |
+| wide | 67.05/66.48 | 65.79/65.97 | 67.40/68.53 | 67.33/67.19 | 66.67/65.74 | 86.86/87.72 | 89.56/89.83 |
+| ragged | 36.98/36.23 | 37.24/36.94 | 37.33/37.80 | 37.63/38.01 | 38.15/38.23 | 47.29/47.18 | 48.24/47.89 |
+
+同一Runner同级AVX2对照，wide V4 native strict约为OpenBLAS Zen 75.8%/75.2%；AVX2-only strict约为Haswell 75.2%/74.8%。native FMA相对strict在wide提升2.45%/3.87%，spatial约5.09%/5.26%；AVX2-only wide FMA反而下降0.98%/2.16%，无稳定大幅收益。V4 strict与V3 stream基本持平，未带来普遍速度突破。wide最大FP64误差严格1.9522e-5、FMA2.3337e-5、OpenBLAS6.6245e-6。35KiB显式scratch不变，无全权重复本；wide native strict第一轮RSS15528KiB、Zen16300KiB，非精确算法内部内存。对照表明仅改变FMA不足以解释或消除当前差距；下一步将打包与纯微内核耗时分开、核查实际反汇编热循环，测试K展开和不同寄存器块及多级A/B面板复用；不预设spill已证实或AVX512必然更快。未接真实模型/多线程/异步，Draft。不同Runner的绝对GFLOPS不能跨轮作为提速证据。
