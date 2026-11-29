@@ -672,3 +672,7 @@ PR #42 run 46259254539 success, artifact 15309461667. Native median ms (strict/O
 
 ### KV cache verified; full native GPT2 model
 PR #43 run 46259464582 success artifact 15309755535. 16 total tokens, chunks 1/4/16, strict ms 17.78/54.05/53.96, OpenBLAS 45.20/13.19/5.54, candidate hybrid 17.43/13.66/5.37. All tolerance and sanitizer checks passed; single round, no mixed chunk switching within same session. New dev/native-gpt2-model branch: all 12 layers, tied embedding logits, per-layer KV cache, real pinned weights, 5 greedy generated tokens with full vocabulary reference, two reversed trials, sanitizer. No tokenizer, sampling, LAN or production dispatch calibration. CI pending.
+
+
+### Full GPT2 verified; two-process pipeline
+PR #44 run 46259725563 success artifact 15309820898. Two native trials strict decode 23.0312/24.6428 tok/s, OpenBLAS 13.215/14.3705, hybrid 23.4493/23.3038; all 5 greedy tokens matched, peak RSS 495224 KiB. New dev/native-gpt2-pipeline prototype splits 6+6 layers, independent KV cache, client tied embeddings, loopback TCP bounded frames, full logits parity and same runner baseline/per-process RSS. Not real LAN or existing optimized transport integration. CI pending.
