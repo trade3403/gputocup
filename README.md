@@ -628,3 +628,6 @@ V3预打包ragged两轮稳超本轮OpenBLAS约11.6%/7.3%，decode严格预打包
 
 ### PR #36：C++张量阶段5——手工AVX2汇编与打包耗时隔离
 [PR #36](https://github.com/trade3403/gputocup/pull/36)，Draft，基于#35，head 573616b0f462f63c3f532dc9f702fabf3e9c9d60，4文件218行。重新读取OpenBLAS Haswell汇编 blob 76ea12fee7d1bf4dd5df6c157ce03d60ee25239b 151–215，KERNEL16x6_SUB/SAVE16x6。独立C++17内联汇编6×16，ymm4–15累加、ymm0–1权重、ymm2广播、ymm3严格乘积临时值；严格乘加分离与FMA两模式，同布局同35KiB工作区，残余行回退V4。无完整权重副本。120随机形状严格逐位及FMA与C++ FMA逐位对照，ASan/UBSan仅覆盖外围C++，不能直接检测汇编内访存。五形状、cpp/asm/cppf/asmf/OpenBLAS、两轮反序2预热5计时共250次；另单次插桩统计打包与计算（残余行打包归入计算桶，计时开销存在，不等同纯微内核耗时）。保留反汇编。[CI 46257190677](https://github.com/trade3403/gputocup/actions/runs/46257190677) 编译及回归通过，性能对照进行中。尚未证明汇编收益；下一步按实测决定K展开、面板复用与形状选择，仍无真实模型/AVX512专项或异步集成。
+
+### #36 阶段5结果
+CI 46257190677 success，50组250计时，严格逐位一致。两轮wide GFLOPS cpp65.91/67.37 asm65.43/65.48 cppf67.86/67.81 asmf68.26/68.60 OpenBLAS88.34/87.74。严格汇编未改善；第一轮asm打包占两个插桩桶合计 decode85.3%、text29.6%、spatial22.9%、wide26.4%、ragged49.4%，尾部打包归入计算桶，非完整wall占比。下一轮优先A面板跨N复用、W面板缓存布局及预算控制，不默认替换C++。ASan不直接覆盖汇编访存；无真实模型验证。
