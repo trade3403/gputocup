@@ -237,3 +237,6 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - 三节点 GPT-2 TCP loopback 执行及同 Runner 基准已提交（a05948c620577c4e8a9cdc2bf293fe21ba66380a），模拟3/6/12 GiB预算并由实际可用内存进一步限制。尚无执行CI结果，不代表真实异构硬件或物理LAN验收。下一步检查数值、token、RSS和吞吐；通过后进入第9阶段真实LAN。
 
 - 三节点执行 CI 46264370465、46264354494 均成功。前者分片 ends=6,10,12，39.3864 tok/s，单机最快41.5682，RSS KiB 327916/117924/62372，单机494660，最大误差0.000411987，5/5 token。后者 ends=1,4,12，25.8694 tok/s，单机最快25.9664，RSS KiB 189620/90720/229808，单机495336，最大误差0.000350952，5/5 token。仅同机loopback短序列，未验证真实异构硬件，未强制cgroup预算；现有通信字节计数仅首链路。第8阶段功能测试通过，真实LAN第9阶段需要授权节点及网络配置，不能宣称已完成。PR保持未合并。
+
+## Stage 9 isolated LAN CI
+CI 46265257491 success. Three network namespaces, systemd MemoryMax 4/8/16 GiB, no swap, netem 0.25 ms egress and 100 Mbit/1 Gbit. GPT-2 ends 1,11,12. Same-run fastest baseline 38.573 tok/s, RSS 495444 KiB. 100 Mbit: 33.8332 tok/s, prefill 0.0734226 s, RSS 189580/285480/35108 KiB. 1 Gbit: 35.2383 tok/s, prefill 0.0705047 s, RSS 189580/285476/35236 KiB. Both 5/5 tokens, max error 0.000396729, application bytes 79992. Functional simulation passed; no explicit throughput gate, single short run per rate, loopback calibration, no physical heterogeneous hosts or aggregate 28 GiB RAM validation. Physical LAN acceptance remains outstanding. Proceed to stage 10 model validation without claiming physical acceptance.
