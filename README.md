@@ -255,3 +255,8 @@ DeepSeek R1 Distill Qwen 1.5B CI 46267427532 passed after untied output head fix
 TinyLlama 1.1B CI 46268199332 passed; BLAS 2.0502, native 6.20673, hybrid 6.12143, distributed 6.17454 tok/s; hybrid RSS 4305212 KiB, ranks 691368/179108/3449048 KiB; ends 1,2,22; 5/5 tokens, max abs 3.14713e-05. All Qwen and DeepSeek regression jobs passed. Same runner, estimated planner costs, four timed decode steps. Physical heterogeneous LAN, long context and models exceeding every individual node budget remain unverified.
 
 Four independent hosted runner capacity CI 46268950585: four distinct boot IDs, overlapping execution, 16 vCPUs total, ~61.88 GiB VM memory, planned process caps 3/6/12/12 GiB. Overlay TCP CI 46272215851: 12/12 directed HTTP/TCP probes passed; Tailscale ping samples 1–196 ms, mixed direct and DERP paths. No throughput or distributed inference measured yet. Next: four-rank model inference over overlay, then 7B FP32 sharded loading.
+
+
+### Four independent runner Qwen FP32 acceptance
+
+CI [46272827180](https://github.com/trade3403/gputocup/actions/runs/46272827180): all four jobs passed over authenticated Tailscale TCP. Qwen2.5-0.5B, partition ends 1/2/3/24, 3/6/12/12 GiB caps, 5/5 greedy tokens, max absolute logit error 4.14848e-05, 4.72072 cached decode tokens/s (four timed steps), application wire bytes 150708. Rank peak RSS KiB: 598828/65412/65832/1231504. Functional cross-VM acceptance only; no same-run single-node baseline, physical LAN or aggregate large-model capacity proof. Each runner exports the small fixture locally; larger models require streamed rank-specific weights. Next target: 7B FP32 aggregate capacity acceptance.
