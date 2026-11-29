@@ -278,3 +278,8 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 | Gaussian FP32 | 1Gbps | 100.0039% | 0.067109 | 0.335002 |
 
 10Gbps假设下所有数据均回退raw，但已付出压缩试算成本。实际结论：稀疏/重复数据可能受益，普通高斯FP32与不可压缩字节的压缩试算显著拖慢，现版本不可直接作为生产默认。下一步需要在试算前使用低成本采样/历史每张量统计跳过不利压缩，测真实activation与有界消息传输协议，继续严格精度对照。未测真实SDXL减流量与实际LAN性能，不宣称加速。#17未合并。
+
+
+### Z-Image Turbo 6B 实测完成（2026-11-29 09:02 UTC）
+
+[CI 46237774372](https://github.com/trade3403/gputocup/actions/runs/46237774372) 的 Z-Image job 成功：stable-diffusion.cpp，1024×1024，8步，CFG1，seed42，4 CPU线程，扩散模型及 Qwen3-4B 文本编码器 Q8_0，VAE tiling。生成进程 5287.19824229s（约88分07秒），采样4714.53s，峰值子进程RSS 11252208 KiB（约10.73 GiB），总实验5312.846s。[原图和报告](https://github.com/trade3403/gputocup/actions/runs/46237774372/artifacts/15303243375)。未进行视觉验收、8GiB硬限制或分布式适配；不同模型、精度、采样及环境，不能推导普遍速度或质量优劣。无需重复此实验。最新查询 #16 direct、LTX-Video、Wan 17帧及81帧仍在运行；旧FLUX失败已由独立修复版成功解决，不重跑。
