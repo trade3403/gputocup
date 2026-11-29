@@ -251,3 +251,5 @@ Qwen three-rank CI 46266244422 success: ends 1,2,24; BLAS 4.02246, native 11.116
 Qwen 1.5B CI 46266527196 passed: BLAS 1.2916, native 2.84614, hybrid 2.76824, distributed 2.75568 tok/s; hybrid RSS 6039976 KiB; ranks 1103244/190592/4761704 KiB; ends 1,2,28; max abs 5.6278e-05, 5/5 tokens. Same runner, estimated planner, four timed decode steps. Next DeepSeek R1 Distill Qwen 1.5B.
 
 DeepSeek R1 Distill Qwen 1.5B CI 46267427532 passed after untied output head fix. BLAS 1.30826, native 2.81696, hybrid 2.80682, distributed 2.80553 tok/s; hybrid RSS 6951412 KiB; ranks 2014900/190596/4761716 KiB; ends 1,2,28; 5/5 tokens, max abs 0.000166059. Same runner, estimated costs, four timed decode steps. Next Llama architecture acceptance.
+
+TinyLlama 1.1B CI 46268199332 passed; BLAS 2.0502, native 6.20673, hybrid 6.12143, distributed 6.17454 tok/s; hybrid RSS 4305212 KiB, ranks 691368/179108/3449048 KiB; ends 1,2,22; 5/5 tokens, max abs 3.14713e-05. All Qwen and DeepSeek regression jobs passed. Same runner, estimated planner costs, four timed decode steps. Physical heterogeneous LAN, long context and models exceeding every individual node budget remain unverified.
