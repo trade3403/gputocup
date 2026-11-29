@@ -440,3 +440,21 @@ SDXL请求尺寸第一/二轮有效往返吞吐分别487.43→596.77、494.01→
 [PR #26](https://github.com/trade3403/gputocup/pull/26)，分支 `dev/native-ready-first`，基于 #25，提交 `0b771b67e8d6942e08b8f4fc7aea56febbce52f2`，Draft，4文件266行。实际读取 [Open MPI TCP frag](https://github.com/open-mpi/ompi/blob/main/opal/mca/btl/tcp/btl_tcp_frag.c) blob a76acfd043bb93057084d7f4479aa7c642ade3b2 和 [Gloo TCP pair](https://github.com/pytorch/gloo/blob/main/gloo/transport/tcp/pair.cc) blob 981ec9d8bbf4dd411f2bebd334129f19413106e3，借鉴非阻塞尝试、EAGAIN处理和部分iovec推进，独立C++17实现 `engine/native/ready_channel.hpp`。同一类对照每次先poll与先尝试I/O、遇EAGAIN再poll，保持相同sendmsg、1MiB接收分块、CPU1帧、序号/长度校验和绝对期限，失败shutdown，禁复制通道。客户端计数为wait helper调用、recv/sendmsg尝试与would-block次数，不是完整内核syscall tracing。测试双模式互操作、受限发送缓冲部分写、超时失败关闭、非法序号、截断。
 
 [CI 46251332345](https://github.com/trade3403/gputocup/actions/runs/46251332345) 首查in_progress；7种尺寸64B/1KiB/16KiB/1MiB/8MiB/32MiB/108115920B，2预热15计时、两轮反序，共420次正式往返，输出RTT、吞吐、CPU、RSS和调用计数。只做匹配的C++ A/B，不直接进行张量绑定、真实LAN、多通道、纯C++ Gloo或MPI新对照。仍限制127.0.0.1且无加密；不修改生产后端。由于#25 workflow路径过滤包含engine/native/**，本PR同时自动触发[旧第七轮回归CI 46251332260](https://github.com/trade3403/gputocup/actions/runs/46251332260)，非主动重复提交；现有连接器无取消动作，后续需收窄旧workflow路径，避免额外Runner占用。Wan17/81帧最近查询仍运行；#16严格精度问题仍待修复。下一步取真实报告后选择策略，继续C++张量传输、MPI小包基准与安全后端。
+
+
+### #26 第八轮 C++ 按需等待实验完成
+
+[CI 46251332345](https://github.com/trade3403/gputocup/actions/runs/46251332345) completed/success，C++编译、原回归及新增互操作/部分写/超时/非法序号/截断测试通过；28组420次正式往返全部字节一致。[报告](https://github.com/trade3403/gputocup/actions/runs/46251332345/artifacts/15306091829)。
+
+两轮中位RTT（微秒，poll-first → I/O-first）：
+| 每方向负载 | 第一轮 | 第二轮 |
+|---|---:|---:|
+| 64B | 28.817 → 27.938 | 29.523 → 31.632 |
+| 1KiB | 33.141 → 32.963 | 30.090 → 32.312 |
+| 16KiB | 33.805 → 35.918 | 33.719 → 35.112 |
+| 1MiB | 536.533 → 548.925 | 377.081 → 413.336 |
+| 8MiB | 3216.285 → 3215.467 | 3037.927 → 3328.841 |
+| 32MiB | 14106.830 → 13615.871 | 13720.168 → 13890.622 |
+| 108115920B | 43676.379 → 43200.728 | 44810.858 → 43984.324 |
+
+最大包两轮吞吐4721.43→4773.41、4601.89→4688.37 MiB/s，小幅提高1.1%–1.9%；客户端等待helper调用22695→4223、22903→3649（减少81.4%–84.1%），但recv/sendmsg尝试增加。该尺寸客户端CPU第一轮0.6272→0.6414s、第二轮0.6414→0.6235s，无稳定改善；小包与其他尺寸无稳定收益，不能默认替换。RSS无实质变化。计数非完整内核syscall跟踪，仅同机明文合成数据。下一轮优先减少大量短recv（测试接收缓冲和读取策略的受控A/B），引入C++真实张量直传与跨机受控验证；不把MPI历史结果当本轮直接对照。#26仍Draft。旧#25回归因宽泛path自动触发，后续收窄过滤，避免重复占用Runner。
