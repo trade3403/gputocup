@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 4
       matrix:
         include:
           - rank: 0
@@ -19,6 +19,8 @@ jobs:
           - rank: 1
             cap: 6G
           - rank: 2
+            cap: 12G
+          - rank: 3
             cap: 12G
     steps:
       - name: Measure independent runner
