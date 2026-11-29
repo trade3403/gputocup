@@ -547,3 +547,8 @@ arena每组8次图执行仅一次实际分配，fresh48次、pool4–5次；混�
 | mixed | 120→119 | 123.38→122.40 | 1.80083→1.79414 / 1.79358→1.79539 |
 
 链式图消除16MiB额外布局开销（容量降低14.29%），仅21次有界候选尝试；三种小型图都达到各自存活容量下界。执行耗时基本持平，V3价值主要为容量和预算准入而非计算加速。仍是静态顺序合成图，不证明真实模型、整机8GB或全局最优；#31仍Draft。下一步建议转向真实C++张量接口/计算图导入与预算准入联动，避免继续仅优化合成图；保留快速V2和按需V3规划。Wan 17/81帧最新查询仍在运行。
+
+
+### PR #32：C++张量阶段1——严格FP32自适应缓存分块矩阵乘法（2026-11-29）
+
+[PR #32](https://github.com/trade3403/gputocup/pull/32)，分支 `dev/native-fp32-matmul`，基于 #31，提交 `ee859932b65b471246d1d9752905fbec4a079a92`，Draft，6文件307行。实际读取 GGML `src/ggml-cpu/ggml-cpu.c` blob dc0c95bf40c4b803d9f8e8b71bd09e7b32b17595（dot dispatch、chunk分配）及 OpenBLAS `driver/level3/level3.c` blob b1451b09ee52393912872ddc30670d433ce20a6b、`interface/gemm.c` blob a486a40728c2c5b25da44dfda95c9bd361387063（P/Q/R分块、打包、线程阈值），独立实现 `engine/native/fp32_matmul.hpp`。A[M,K]、预转置W[N,K]、C[M,N]均FP32；4行复用、最多64KiB显式打包工作区、L2/4目标（8–256KiB限制）、小M直接点积回退，保留K升序累加，不开fast-math/FMA收缩。调用方提供不重叠的活跃float数组，未与内存池/图/异步集成。[CI 46255009466](https://github.com/trade3403/gputocup/actions/runs/46255009466) 首查进行中。120组随机矩阵×4工作区预算及不规则块，严格逐位FP32对照，ASan/UBSan。单线程五种合成模型形状，direct/fixed/adaptive/OpenBLAS/GGML原生源码固定 commit bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4（关闭BLAS后端及CUDA），两轮反序2预热5计时，50组250次。独立FP64参考：绝对误差<=0.0002+0.00002*abs(ref)，自主方案另要求逐位等于顺序FP32；开源库保留原生FMA/累加顺序，不强求逐位一致。计时含打包，排除setup/reference；RSS含参考数组及库基线，显式scratch不含库内部隐藏工作区。不代表真实模型端到端速度/精度；下一步依照实测决定SIMD寄存器微内核、权重预打包及多线程，再逐步集成内存/通信/异构调度。未主动重复旧CI。
