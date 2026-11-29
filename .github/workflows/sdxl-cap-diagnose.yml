@@ -1,0 +1,81 @@
+name: SDXL capped output numerical diagnosis
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/sdxl-cap-diagnose.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install numpy pillow
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdxl-memory-baseline
+          path: baseline
+          run-id: 46235175226
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdxl-memory-staged
+          path: staged
+          run-id: 46235175226
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdxl-8gb-cap-results
+          path: capped
+          run-id: 46237257054
+          github-token: ${{ github.token }}
+      - name: Diagnose saved images, latents and container memory
+        run: |
+          mkdir -p diagnosis
+          python - <<'PY'
+          from pathlib import Path
+          import json,math
+          import numpy as np
+          from PIL import Image
+          def read(root):
+              p=Path(root)
+              image=np.asarray(Image.open(next(p.rglob("sdxl-1024.png"))).convert("RGB"),dtype=np.float64)
+              latent=np.load(next(p.rglob("latents.npy")),allow_pickle=False).astype(np.float64)
+              assert image.shape==(1024,1024,3) and latent.shape==(1,4,128,128) and np.isfinite(latent).all()
+              return image,latent
+          def metrics(a,b):
+              d=np.abs(a-b)
+              return dict(exact=bool(np.array_equal(a,b)),mae=float(d.mean()),rmse=float(np.sqrt((d*d).mean())),
+                          max_abs=float(d.max()),p99=float(np.percentile(d,99)),different_fraction=float(np.mean(d!=0)))
+          base,staged,capped=map(read,("baseline","staged","capped"))
+          result={}
+          for name,a,b in (("baseline_vs_staged",base,staged),("baseline_vs_capped",base,capped),("staged_vs_capped",staged,capped)):
+              p=metrics(a[0],b[0])
+              p["psnr_db"]=20*math.log10(255/p["rmse"]) if p["rmse"] else None
+              p["pixels_with_any_channel_difference"]=float(np.mean(np.any(a[0]!=b[0],axis=-1)))
+              p["channel_difference_histogram"]={str(int(k)):int(v) for k,v in zip(*np.unique(np.abs(a[0]-b[0]),return_counts=True))}
+              result[name]=dict(pixel=p,latent=metrics(a[1],b[1]))
+          result["strict_equality_accepted"]=result["baseline_vs_capped"]["pixel"]["exact"] and result["baseline_vs_capped"]["latent"]["exact"]
+          result["scope"]="post-hoc metrics only, no new generation, no change to strict equality acceptance, cause not established"
+          result["container_evidence"]={}
+          for name in ("cgroup-limits.txt","cgroup-usage.txt","container-state.json","host-environment.txt"):
+              files=list(Path("capped").rglob(name))
+              if files: result["container_evidence"][name]=files[0].read_text()
+          for root in ("baseline","staged","capped"):
+              result[root+"_reports"]={str(p):json.loads(p.read_text()) for p in Path(root).rglob("report.json")}
+          Path("diagnosis/report.json").write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          Image.fromarray(np.concatenate([base[0],capped[0]],axis=1).astype(np.uint8)).save("diagnosis/baseline-vs-capped.png")
+          Image.fromarray(np.minimum(np.abs(base[0]-capped[0])*64,255).astype(np.uint8)).save("diagnosis/difference-amplified-64x.png")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdxl-capped-numerical-diagnosis
+          path: diagnosis/
+          retention-days: 7
