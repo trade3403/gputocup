@@ -660,3 +660,7 @@ Branch dev/openblas-backend. Native C++17 CBLAS adapter, explicit strict fallbac
 
 ### Real model OpenBLAS replay PR #41
 Branch dev/openblas-model-replay, head f80d15721c88330036b0d2517020ffc071cf70fa. GPT2 pinned checkpoint, first attention QKV projection, 4x768 activation and 2304x768 real weights; Python only exports validation fixture, C++ executes OpenBLAS and strict paths, checks PyTorch bias-removed reference tolerance and timings. Not full inference, RSS cumulative, no LAN. PR #40 latest run 46258893994 single-thread success, two-thread in progress at query. PR #41 results pending.
+
+
+### Native GPT2 block
+PR #40 CI 46258893994 both jobs success; PR #41 CI 46259000122 success, artifact 15308514992: OpenBLAS 0.608471 ms vs strict 1.72373 ms, max reference errors 1.43051e-6 vs 4.29153e-6. Single projection only. New branch dev/native-gpt2-block implements GPT2-small block (LayerNorm, QKV, causal attention, GELU, MLP, residual), real first-block reference at 1/4/16 tokens, native C++17 and sanitizer CI. Strict linear reduction only, no full-block bitwise claim, no KV cache or full model generation. Results pending.
