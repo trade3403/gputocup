@@ -418,3 +418,18 @@ SDXL请求尺寸第一/二轮有效往返吞吐分别487.43→596.77、494.01→
 用户明确要求核心引擎必须使用 C++。后续高性能通信、内存、调度、计算关键路径以 C++ 为目标；Python 保留模型适配、接口及实验控制，不宣称此前 Python 原型已经全部迁移。首个实现采用 C++17/Linux POSIX API。[PR #25](https://github.com/trade3403/gputocup/pull/25)，分支 `dev/native-cpp-transport`，基于 #24，提交 `0d74540f5e8c20c869bf37b5b0fe85c58cf2574b`，Draft，5文件317行。新增 `engine/native/loopback_channel.hpp`：调用方缓冲区、CPU1固定帧、序号及大小限制、TCP_NODELAY、poll绝对帧期限、部分读写与失败关闭、分块send与sendmsg聚集发送A/B；仅IPv4 127.0.0.1，不提供生产明文后端、不含认证或加密、不等于内核零复制。参考 Gloo 的聚集I/O机制，独立实现。
 
 [CI 46250872385](https://github.com/trade3403/gputocup/actions/runs/46250872385) 首查in_progress。C++17编译开启-Wall -Wextra -Werror；测试帧编码、非法帧、大小、非回环连接及截断读取；同一Runner上 C++ chunk、C++ gather、Python TCP、Gloo、MPI TCP 两轮反序，2预热5计时，四种共同尺寸1KiB/1MiB/8MiB/32MiB，C++和Python另测108115920 bytes。比较吞吐、RTT及数据一致性；C++和Python记录客户端CPU与RSS，MPI/Gloo已有基准并不完全同帧或相同CPU计量，报告明确差异，不宣称绝对公平或真实LAN。待CI结果再确定是否迁移到模型执行器、增加C++安全后端及跨平台支持。原有安全后端保持不变。
+
+
+### #25 第七轮 C++ 原生通信实测完成
+
+[CI 46250872385](https://github.com/trade3403/gputocup/actions/runs/46250872385) completed/success，C++17编译及单元测试通过，46组230次正式往返全部字节一致。[报告](https://github.com/trade3403/gputocup/actions/runs/46250872385/artifacts/15306081395)。同Runner两轮反序，无加密，双向有效吞吐量 MiB/s（第一轮/第二轮）：
+
+| 每方向负载 | C++ chunk | C++ gather | Python TCP | Gloo | MPI TCP |
+|---|---:|---:|---:|---:|---:|
+| 1KiB | 46.36/45.41 | 48.46/41.56 | 18.93/19.50 | 13.29/12.55 | 99.87/132.44 |
+| 1MiB | 4228.50/3191.95 | 4719.66/4311.52 | 3672.93/4208.27 | 3126.16/3640.78 | 3825.31/4422.01 |
+| 8MiB | 4898.17/5023.42 | 5057.19/5182.67 | 4197.08/4757.00 | 3982.93/3458.38 | 4669.55/5435.44 |
+| 32MiB | 3212.95/4792.37 | 4846.60/4977.61 | 3620.20/3237.90 | 2630.46/2867.21 | 5326.78/5150.43 |
+| 108115920 bytes | 4924.87/4646.57 | 4655.32/4884.59 | 3345.02/3211.24 | 未测 | 未测 |
+
+8MiB gather两轮均超过本轮Gloo（约27.0%/49.9%），MPI第一轮低于gather、第二轮高于gather，不能宣称全面超过MPI。32MiB MPI仍领先；103.1MiB C++ gather比Python快约39.2%/52.1%。该尺寸客户端RSS C++ gather约208.8MiB vs Python约471.6/471.5MiB，但Python控制脚本额外导入PyTorch/Gloo且进程基线不同，不能将全部差异归因语言或通信算法。数据生成、校验细节、协议头、计时及CPU记录方式不完全相同；同机而非物理LAN，Python Gloo调用层不等于纯C++ Gloo，均未证明实际模型提速。#25仍Draft，原安全后端未替换。下一步优化原生C++小包RTT与大包系统调用/缓冲区，并引入无PyTorch的Python基准、纯C++ Gloo基准、实际张量直传及安全后端；不重复启动已有模型CI。Wan17/81帧当前仍运行，LTX超时、#16精度待修复。
