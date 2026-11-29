@@ -1,0 +1,73 @@
+name: Native GPT2 network calibration
+on:
+  pull_request:
+    paths:
+      - 'experiments/calibrate_gpt2_link.cpp'
+      - 'experiments/select_gpt2_partition.cpp'
+      - 'engine/native/partition_planner.hpp'
+      - 'experiments/test_node_budget.cpp'
+      - 'experiments/select_gpt2_partition.cpp'
+      - '.github/workflows/native-network-calibration.yml'
+permissions:
+  contents: read
+jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          g++ -std=c++17 -O2 experiments/test_partition_planner.cpp -o /tmp/planner
+          /tmp/planner
+          g++ -std=c++17 -O1 -fsanitize=address,undefined -no-pie experiments/test_node_budget.cpp -o /tmp/budget
+          /tmp/budget
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.49.0 safetensors==0.5.3
+          python experiments/export_gpt2_model.py
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_gpt2_pipeline_partition.cpp -lopenblas -o /tmp/pipeline
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_gpt2_model.cpp -lopenblas -o /tmp/model
+          /usr/bin/time -v /tmp/model >results/full/baseline.txt 2>&1
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/calibrate_gpt2_partition.cpp -lopenblas -o /tmp/calibrate
+          g++ -std=c++17 -O3 experiments/select_gpt2_partition.cpp -o /tmp/select
+          /tmp/calibrate 300000000 coordinator >results/full/a.txt
+          /tmp/calibrate 300000000 worker >results/full/b.txt
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/calibrate_gpt2_link.cpp -lopenblas -o /tmp/link
+          timeout 60 /tmp/link server >results/full/link-server.txt &
+          linkpid=$!
+          for i in $(seq 1 100); do grep -q ready results/full/link-server.txt && break; sleep .1; done
+          timeout 60 /tmp/link client >results/full/link.txt 2>results/full/link-report.txt
+          wait "$linkpid"
+          cat results/full/link-report.txt
+          split=$(/tmp/select results/full/a.txt results/full/b.txt results/full/link.txt 2>results/full/plan.txt)
+          cat results/full/plan.txt
+          for split in "$split"; do
+          export PIPELINE_MODE=fused
+          echo "split=$split" | tee -a results/full/partition.txt
+          /usr/bin/time -v timeout 120 /tmp/pipeline server "$split" >results/full/server.txt 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if grep -q '^ready$' results/full/server.txt; then break; fi
+            sleep 1
+          done
+          grep -q '^ready$' results/full/server.txt
+          /usr/bin/time -v timeout 120 /tmp/pipeline client "$split" >results/full/client.txt 2>&1
+          wait "$pid"
+          cat results/full/{server,client}.txt | tee -a results/full/partition.txt
+          done
+          cat results/full/baseline.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpt2-network-report
+          path: results/full/*.txt
