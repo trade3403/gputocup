@@ -1,0 +1,35 @@
+name: Adaptive CPU planning and direct transport
+on:
+  pull_request:
+    paths:
+      - 'engine/cpu_planner.py'
+      - 'engine/tensor_transport.py'
+      - 'tests/test_adaptive_engine.py'
+      - '.github/workflows/adaptive-engine.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  algorithm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Test exact placement and mutual TLS loopback
+        run: |
+          set -o pipefail
+          mkdir -p results/adaptive
+          python -m unittest discover -s tests -p test_adaptive_engine.py -v 2>&1 | tee results/adaptive/tests.log
+      - name: Export illustrative 8/16/32 GiB placement
+        run: python -m engine.cpu_planner > results/adaptive/plan.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: adaptive-cpu-engine-test
+          path: results/adaptive/
+          retention-days: 7
