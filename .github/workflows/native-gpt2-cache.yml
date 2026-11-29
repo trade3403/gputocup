@@ -1,0 +1,40 @@
+name: Native GPT2 incremental KV cache
+on:
+  pull_request:
+    paths:
+      - 'engine/native/gpt2_cache.hpp'
+      - 'experiments/export_gpt2_block.py'
+      - 'experiments/replay_gpt2_cache.cpp'
+      - '.github/workflows/native-gpt2-cache.yml'
+permissions:
+  contents: read
+jobs:
+  block:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.49.0 safetensors==0.5.3
+          python experiments/export_gpt2_block.py
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_gpt2_cache.cpp -lopenblas -o /tmp/block
+          set -o pipefail
+          /usr/bin/time -v /tmp/block 2>&1 | tee results/block/report.txt
+          g++ -std=c++17 -O1 -march=native -ffp-contract=off -fno-fast-math -fsanitize=address,undefined -fno-pie -no-pie experiments/replay_gpt2_cache.cpp -lopenblas -o /tmp/block-san
+          /tmp/block-san
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpt2-cache-report
+          path: results/block/report.txt
