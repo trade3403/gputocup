@@ -591,3 +591,17 @@ strict256在四种多行矩阵两轮均超过GGML（wide +35.2%/+36.1%），wide
 ### PR #34：C++张量阶段3——OpenBLAS双侧打包与6×16微内核（2026-11-29）
 
 [PR #34](https://github.com/trade3403/gputocup/pull/34)，分支 `dev/native-fp32-packed-kernel`，基于 #33 修复提交，head `9e734bee91c7afee1c954bb411442dcf49f46923`，Draft，5文件274行。实际读取 OpenBLAS `driver/level3/level3.c` blob b1451b09ee52393912872ddc30670d433ce20a6b (315–435)，`kernel/generic/gemm_ncopy_4.c` blob 1551b03fc5fb480e2b118768a4d0de0d0f984b50 (41–155)，`gemm_tcopy_16.c` blob 14252599a2ff36dd102b7a89227d03f105b9e6af (41–155)，`kernel/x86_64/sgemm_kernel_16x4_haswell.S` blob 76ea12fee7d1bf4dd5df6c157ce03d60ee25239b (158–215、K循环宏展开位置1282–1327)。独立实现 C++17 AVX2 6×16微内核，12组逻辑累加向量、K-major A打包和16通道W面板，K循环请求4倍展开，严格升序FP32乘加不收缩，标量及尾部回退。64×128权重面板+6×128输入面板=35KiB显式scratch，尾部栈数组最多384B；可选不可变预打包完整权重（额外复制及N尾部填充，独立32MiB预算，预处理耗时单列，原W仍为参考保留），不宣称整体内存降低。[CI 46256188643](https://github.com/trade3403/gputocup/actions/runs/46256188643) 当前native/scalar 160随机形状、预算拒绝、严格FP32逐位、ASan/UBSan均通过；OpenBLAS对照构建中。五形状、V2 strict/fused、V3 stream/prepack、OpenBLAS五模式，单线程，两轮反序2预热5计时=250正式；FP64误差门槛与上轮一致，V3必须逐位等于顺序FP32。保存objdump反汇编用于判断真实寄存器分配和溢出，不将源码逻辑寄存器数视为硬件分配结论。OpenBLAS使用Runner发行版原生库（记录版本），上游研究源码不是该库逐行构建对应版本的证明。未接入真实模型、AVX512专项、运行时ISA调度或异步。下一步依实际结果决定继续优化打包、微内核指令调度或淘汰无收益策略。
+
+
+### #34 C++张量阶段3实测完成
+
+[CI 46256188643](https://github.com/trade3403/gputocup/actions/runs/46256188643) completed/success；160组随机矩阵、标量回退、预算拒绝、ASan/UBSan通过，50组250次正式计时全部满足FP64容限，strict256/stream/prepack均逐位等于顺序FP32。[报告及反汇编](https://github.com/trade3403/gputocup/actions/runs/46256188643/artifacts/15308172565)。同Runner两轮GFLOPS：
+| 形状 | V2 strict | V2 fused | V3 stream | V3 prepack | OpenBLAS |
+|---|---:|---:|---:|---:|---:|
+| decode | 4.02/4.05 | 25.46/23.40 | 7.57/8.25 | 25.82/25.96 | 26.82/27.14 |
+| text | 65.79/65.98 | 71.74/73.29 | 69.63/68.83 | 75.55/75.79 | 140.12/138.14 |
+| spatial | 76.50/76.91 | 90.73/91.56 | 73.55/73.28 | 75.69/74.83 | 170.79/178.74 |
+| wide | 71.32/71.42 | 82.93/82.15 | 71.08/71.36 | 75.21/75.54 | 166.48/165.35 |
+| ragged | 38.65/38.72 | 38.76/36.93 | 50.93/49.76 | 70.69/70.49 | 63.33/65.70 |
+
+V3预打包ragged两轮稳超本轮OpenBLAS约11.6%/7.3%，decode严格预打包达OpenBLAS约96.3%/95.7%，但额外原权重等大小的副本（decode 2.25MiB、wide 6.25MiB、ragged 558144B含padding）。ragged预处理0.232/0.220ms，计入预处理后相较OpenBLAS按中位数估算需约32/48次重复调用才抵消一次预打包成本（不是实测端到端）。wide流式与V2严格基本持平，spatial流式退化约4%；预打包wide提升约5.4–5.8%，仍仅为OpenBLAS约45–46%。wide第一轮RSS strict/stream/prepack/OpenBLAS=15640/15508/22028/16764KiB；scratch V2 16KiB、V3 35KiB，库内部未知。不同Runner不能直接比较上一轮绝对吞吐，使用本轮重跑V2对照。报告保存反汇编但尚未审查寄存器溢出，不宣称实际无spill。下一步优先分析实际汇编与FMA/严格模式指令吞吐差异，研究不重复保存完整W的布局转换与预算准入，按形状保留V2/V3，避免统一替换。仍Draft，合成单线程算子，无真实模型、AVX512专项或异步验证。
