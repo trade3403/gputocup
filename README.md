@@ -175,3 +175,18 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 ### PR #10 第二次实测（2026-11-29 07:51 UTC）
 
 [CI 46237257054](https://github.com/trade3403/gputocup/actions/runs/46237257054) 完成，整体 failure 位于最终严格相等断言，非 OOM。7 GiB cgroup、禁用 swap 的容器内完成 SDXL 1024×1024、20步、FP32 staged 生成，峰值进程 RSS 6052516 KiB（约5.77 GiB），elapsed 2000.127s（33分20秒）。图像与此前基线 pixel_exact=false、latent_exact=false，pixel_max_abs=3（8-bit），latent_max_abs=0.00834229588508606。严格一致验收未通过，原因尚未确定；优先从已保存产物计算 MAE/PSNR、检查两次依赖版本、CPU 指令集、线程与 cgroup 统计，必要时同一环境做匹配对照。不要降低验收阈值来掩盖差异，不必因比较失败立即重新执行昂贵生成。真实8GB电脑仍待验证。完整双机20步生图尚未提交。
+
+
+### PR #14：完整双机生图与7 GiB结果诊断（2026-11-29）
+
+- [PR #14](https://github.com/trade3403/gputocup/pull/14)，分支 `dev/sdxl-full-cross-runner`，提交 `7e41fe8a283b24f9dc7c030252787dd0763ff9b5`。基于已通过的 #12，完整1024px、20 Euler steps、CFG7、seed42、原始fp16存储/FP32计算。两个独立 VM 各自常驻不同 UNet 权重，A负责文本编码、down/mid、调度与VAE，B负责up/output；每步串行正负条件预测，FP32 safetensors 双向交换，校验 SHA256、步数、运行ID和节点启动ID。严格比较最终像素/latent 与 #6 基线；保留原图与报告，即使严格一致检查失败。预计中间传输约4.3 GB，临时 artifact 仅保留1天，单 Job 上限150分钟，属于有界CI实验，不是生产计算、直接LAN或7GiB硬限制。 [完整生图 CI](https://github.com/trade3403/gputocup/actions/runs/46240403389) 已排队，尚无实测结果。
+- [7 GiB 已有产物诊断 CI](https://github.com/trade3403/gputocup/actions/runs/46240403381) 已排队，下载 #6 baseline/staged 和 #10 capped 的现有 artifact，仅计算 MAE/RMSE/PSNR/差异比例、直方图、latent误差，收集 cgroup/容器状态，输出对照图和64倍放大差异图；不重新生图，不降低严格验收标准，不把诊断成功视为严格相等通过。误差成因需另行验证。
+
+最新其他线路状态快照：
+- [CI 46238942224](https://github.com/trade3403/gputocup/actions/runs/46238942224): Media CPU flux-klein = in_progress
+- [CI 46236786388](https://github.com/trade3403/gputocup/actions/runs/46236786388): Wan 480p CPU 17 frames = in_progress; Wan 480p CPU 81 frames = in_progress
+- [CI 46235844684](https://github.com/trade3403/gputocup/actions/runs/46235844684): stable-diffusion.cpp SDXL CPU = in_progress; Distributed Llama Qwen3 8B CPU = success
+- [CI 46235439309](https://github.com/trade3403/gputocup/actions/runs/46235439309): CPU qwen-coder-15b = success; CPU deepseek-15b = in_progress; CPU qwen-coder-05b = success
+- [CI 46237774372](https://github.com/trade3403/gputocup/actions/runs/46237774372): Media CPU ltx-2b = in_progress; Media CPU flux-klein = failure; Media CPU z-image = in_progress
+
+接续任务：优先检查 #14 两个 CI 的结果和失败日志；全程生成通过后核查最终图像数值与实际质量，并记录节点峰值内存和通信时间。然后继续自动分片规划器、受授权的私有网络和真实物理 LAN 测试；尚未配置私有网络，不得宣称已部署。#14 尚未合并。
