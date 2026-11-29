@@ -1,0 +1,40 @@
+name: Transport round 9 native receive batching
+on:
+  pull_request:
+    paths:
+      - 'engine/native/batched_channel.hpp'
+      - 'experiments/benchmark_native_batch.cpp'
+      - 'tests/test_native_batch.cpp'
+      - '.github/workflows/native-batch.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Native C++17 build and regression
+        run: |
+          set -euo pipefail
+          mkdir -p results/native-batch
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror -pthread tests/test_native_batch.cpp -o /tmp/batch-test
+          timeout 90s /tmp/batch-test
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror experiments/benchmark_native_batch.cpp -o /tmp/batch-bench
+          lscpu > results/native-batch/cpu.txt
+          sysctl net.core.rmem_max net.core.rmem_default net.ipv4.tcp_rmem > results/native-batch/socket-limits.txt
+      - name: Matched 2x2 receive buffer and low water
+        run: |
+          set -euo pipefail
+          {
+            for mode in default buffer batch both; do timeout 120s /tmp/batch-bench "$mode" 1; done
+            for mode in both batch buffer default; do timeout 120s /tmp/batch-bench "$mode" 2; done
+          } | tee results/native-batch/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-batch-results
+          path: results/native-batch/
+          retention-days: 7
