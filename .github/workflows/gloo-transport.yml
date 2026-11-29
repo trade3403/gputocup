@@ -1,0 +1,37 @@
+name: Gloo versus authenticated TCP loopback
+on:
+  pull_request:
+    paths:
+      - 'experiments/benchmark_gloo_transport.py'
+      - '.github/workflows/gloo-transport.yml'
+permissions:
+  contents: read
+env:
+  CUDA_VISIBLE_DEVICES: ""
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install CPU-only runtime
+        run: pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+      - name: Matched byte-exact roundtrip benchmark
+        run: |
+          set -o pipefail
+          mkdir -p results/gloo
+          lscpu > results/gloo/cpu.txt
+          python -m experiments.benchmark_gloo_transport | tee results/gloo/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gloo-transport-comparison
+          path: results/gloo/
+          retention-days: 7
