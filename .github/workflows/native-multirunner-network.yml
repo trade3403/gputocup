@@ -29,6 +29,9 @@ jobs:
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
           hostname: gpucpu-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.rank }}
+      - name: Assert authenticated state
+        run: |
+          tailscale status --json | jq -e '.BackendState == "Running" and (.Self.TailscaleIPs | length > 0)' >/dev/null
       - name: Verify peer reachability
         env:
           RANK: ${{ matrix.rank }}
