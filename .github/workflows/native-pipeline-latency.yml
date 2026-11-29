@@ -1,0 +1,52 @@
+name: Native GPT2 pipeline latency
+on:
+  pull_request:
+    paths:
+      - 'experiments/replay_gpt2_pipeline_latency.cpp'
+      - '.github/workflows/native-pipeline-latency.yml'
+permissions:
+  contents: read
+jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.49.0 safetensors==0.5.3
+          python experiments/export_gpt2_model.py
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_gpt2_pipeline_latency.cpp -lopenblas -o /tmp/pipeline
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_gpt2_model.cpp -lopenblas -o /tmp/model
+          /usr/bin/time -v /tmp/model >results/full/baseline.txt 2>&1
+          for mode in baseline nodelay fused fused nodelay baseline; do
+          export PIPELINE_MODE="$mode"
+          echo "mode=$mode" | tee -a results/full/latency.txt
+          /usr/bin/time -v timeout 120 /tmp/pipeline server >results/full/server.txt 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if grep -q '^ready$' results/full/server.txt; then break; fi
+            sleep 1
+          done
+          grep -q '^ready$' results/full/server.txt
+          /usr/bin/time -v timeout 120 /tmp/pipeline client >results/full/client.txt 2>&1
+          wait "$pid"
+          cat results/full/{server,client}.txt | tee -a results/full/latency.txt
+          done
+          cat results/full/baseline.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpt2-latency-report
+          path: results/full/*.txt
