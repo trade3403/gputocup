@@ -240,3 +240,14 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - [Adaptive CPU planning and direct transport](https://github.com/trade3403/gputocup/actions/runs/46244214138)：completed / success
 
 下一步：CI通过后采集真实SDXL各阶段权重、scratch峰值和耗时，接入 #14 模型执行器，进行真实直接TCP两进程验证，再用已授权物理LAN验证；进一步探索CFG正负分支并行及降低skip传输量。当前没有证明真实LAN或加速，不重复 #14 已通过的固定中转生图。PR #15未合并。
+
+
+### P0 PR #16：真实 SDXL 直接通信与 CFG 流水线（2026-11-29）
+
+[PR #16](https://github.com/trade3403/gputocup/pull/16)，分支 `dev/sdxl-direct-pipeline`，提交 `182f552287bbfd90344034a355546ddc182e31ee`，基于 #14 并集成 #15 两个模块。
+- `experiments/sdxl_direct.py`：真实 SDXL 固定 down/mid 和 up/output 常驻分片、20 Euler steps、40次 FP32 条件预测、1024px VAE；直接 TLS 1.3 TCP safetensors，严格张量键、形状、dtype、有限值检查；A 的正条件 down 与 B 的负条件 up 允许重叠，先接收负预测再发送第二大帧避免循环背压。每个角色记录权重、RSS、阶段耗时、收发量和等待时间。真实阶段统计馈入 #15 规划器，但内存 scratch 采用 RSS 启发式估计，节点预算及链路为假设，不是任意分片自动执行。
+- `.github/workflows/sdxl-direct.yml`：同一4 vCPU runner 上两个各2线程的进程，临时测试CA及证书仅绑定 loopback；严验最终图像/latent 与 #6 基线（4线程）相等，失败保留产物，不降低标准。两个进程并行不代表物理双机，未测同配置串行对照，不宣称加速。新增591行、4个文件；未合并。
+- [SDXL direct TCP pipeline and measured profiling](https://github.com/trade3403/gputocup/actions/runs/46244582393)：in_progress
+- [CPU distributed smoke](https://github.com/trade3403/gputocup/actions/runs/46244582375)：completed / success
+
+下一步：先检查 #16 CI，处理真实模型接入的报错及严格精度；同线程同主机配置串行与流水线 A/B 对照，随后授权局域网双机实测，再做多节点执行器和低通信量分片。保留 #15 9/9 成功结论，8MiB 本地TLS往返0.045125s，不推算物理LAN带宽。其他模型任务独立，不重复启动。
