@@ -1,10 +1,14 @@
 name: Native four runner network
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/native-multirunner-network.yml'
 permissions:
   contents: read
 jobs:
   network:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/native-model-acceptance')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
