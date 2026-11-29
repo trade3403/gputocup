@@ -1,0 +1,3 @@
+# Round 5 compression source notes
+
+Read LZ4 source [lib/lz4.c](https://github.com/lz4/lz4/blob/dev/lib/lz4.c), blob 220f2aaf83c5d3ad0b444f11f521adaa25859d09. Lines 750, 1111–1141 use skip-trigger and increasing search steps to reduce match-search effort on incompressible input. Independent design here uses four dispersed 4KiB zlib samples to reject unfavorable chunks, not LZ4 code or format. Attempts to fetch zstd compress and superblock source were unsuccessful; no zstd implementation is claimed. V2 retains V1 frame and decoder. Thresholds 98%, 10% cost margin and sample geometry are experimental choices, not upstream constants or validated optima. Nonlocal repeats can be missed. Actual SDXL activation and real link calibration remain necessary.

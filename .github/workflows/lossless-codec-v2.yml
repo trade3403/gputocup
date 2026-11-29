@@ -1,0 +1,38 @@
+name: Transport round 5 adaptive lossless codec
+on:
+  pull_request:
+    paths:
+      - 'engine/lossless_codec_v2.py'
+      - 'tests/test_lossless_codec_v2.py'
+      - 'experiments/benchmark_lossless_codec_v2.py'
+      - '.github/workflows/lossless-codec-v2.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Bounded decoder and exactness regressions
+        run: |
+          set -o pipefail
+          mkdir -p results/codec-v2
+          python -m unittest discover -s tests -p test_lossless_chunk_codec.py -v 2>&1 | tee results/codec-v2/v1-tests.log
+          python -m unittest discover -s tests -p test_lossless_codec_v2.py -v 2>&1 | tee results/codec-v2/v2-tests.log
+      - name: Matched V1 V2 and raw costs
+        run: |
+          set -o pipefail
+          lscpu > results/codec-v2/cpu.txt
+          python -m experiments.benchmark_lossless_codec_v2 | tee results/codec-v2/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lossless-codec-v2-results
+          path: results/codec-v2/
+          retention-days: 7
