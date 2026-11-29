@@ -1,0 +1,31 @@
+name: Native OpenBLAS backend integration
+on:
+  pull_request:
+    paths:
+      - 'engine/native/fp32_backend.hpp'
+      - 'engine/native/backend/**'
+      - 'tests/test_native_backend.cpp'
+      - '.github/workflows/native-openblas-backend.yml'
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        threads: [1, 2]
+    env:
+      OPENBLAS_NUM_THREADS: ${{ matrix.threads }}
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          cmake -S engine/native/backend -B /tmp/backend -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-march=native"
+          cmake --build /tmp/backend
+          ctest --test-dir /tmp/backend -V
+          g++ -std=c++17 -O1 -march=native -ffp-contract=off -fno-fast-math -fsanitize=address,undefined -fno-pie -no-pie tests/test_native_backend.cpp -lopenblas -o /tmp/backend-san
+          /tmp/backend-san
