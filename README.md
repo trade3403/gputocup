@@ -648,3 +648,7 @@ PR #38, run 46257750376, job 141330170229: success; native/scalar/sanitizer and 
 
 ### V8 experimental fused decode
 Draft PR #39, branch dev/native-fused-decode, head b937f89a68f5571c8f3f276d17da746a6052fd1c. Studied OpenBLAS v0.3.26 driver/level3/level3.c fused GEMM and timing. New strict AVX2 register transpose consumed immediately, no explicit scratch, scalar tails, 168 shape cases, native/scalar/sanitizer CI and matched decode benchmark. Results pending; isolated packing instrumentation and cache search not yet implemented.
+
+
+### V8 CI verified
+Run 46258502775 job 141332550754 success, artifact 15308568750. All 168 cases passed in native, scalar and sanitizer builds. Same-run two-trial GFLOPS: V7 small 5.5663/5.5552, transpose 11.7531/12.6566, V8 fused 13.3447/12.5771, OpenBLAS 24.6902/24.0912. V8 mean +6.2% vs transpose, 53.1% of OpenBLAS; second trial slightly slower than transpose, so stable speedup not established. V8 explicit scratch 0 vs 35840 bytes, peak RSS not reduced. All native rows bit-exact; OpenBLAS tolerance only. Retain experimental candidate. Next investigate independent output accumulators and register pressure, isolated packing costs and cache search; no model-level claim.
