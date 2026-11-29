@@ -433,3 +433,10 @@ SDXL请求尺寸第一/二轮有效往返吞吐分别487.43→596.77、494.01→
 | 108115920 bytes | 4924.87/4646.57 | 4655.32/4884.59 | 3345.02/3211.24 | 未测 | 未测 |
 
 8MiB gather两轮均超过本轮Gloo（约27.0%/49.9%），MPI第一轮低于gather、第二轮高于gather，不能宣称全面超过MPI。32MiB MPI仍领先；103.1MiB C++ gather比Python快约39.2%/52.1%。该尺寸客户端RSS C++ gather约208.8MiB vs Python约471.6/471.5MiB，但Python控制脚本额外导入PyTorch/Gloo且进程基线不同，不能将全部差异归因语言或通信算法。数据生成、校验细节、协议头、计时及CPU记录方式不完全相同；同机而非物理LAN，Python Gloo调用层不等于纯C++ Gloo，均未证明实际模型提速。#25仍Draft，原安全后端未替换。下一步优化原生C++小包RTT与大包系统调用/缓冲区，并引入无PyTorch的Python基准、纯C++ Gloo基准、实际张量直传及安全后端；不重复启动已有模型CI。Wan17/81帧当前仍运行，LTX超时、#16精度待修复。
+
+
+### PR #26：第八轮 C++ 按需等待与系统调用优化（2026-11-29）
+
+[PR #26](https://github.com/trade3403/gputocup/pull/26)，分支 `dev/native-ready-first`，基于 #25，提交 `0b771b67e8d6942e08b8f4fc7aea56febbce52f2`，Draft，4文件266行。实际读取 [Open MPI TCP frag](https://github.com/open-mpi/ompi/blob/main/opal/mca/btl/tcp/btl_tcp_frag.c) blob a76acfd043bb93057084d7f4479aa7c642ade3b2 和 [Gloo TCP pair](https://github.com/pytorch/gloo/blob/main/gloo/transport/tcp/pair.cc) blob 981ec9d8bbf4dd411f2bebd334129f19413106e3，借鉴非阻塞尝试、EAGAIN处理和部分iovec推进，独立C++17实现 `engine/native/ready_channel.hpp`。同一类对照每次先poll与先尝试I/O、遇EAGAIN再poll，保持相同sendmsg、1MiB接收分块、CPU1帧、序号/长度校验和绝对期限，失败shutdown，禁复制通道。客户端计数为wait helper调用、recv/sendmsg尝试与would-block次数，不是完整内核syscall tracing。测试双模式互操作、受限发送缓冲部分写、超时失败关闭、非法序号、截断。
+
+[CI 46251332345](https://github.com/trade3403/gputocup/actions/runs/46251332345) 首查in_progress；7种尺寸64B/1KiB/16KiB/1MiB/8MiB/32MiB/108115920B，2预热15计时、两轮反序，共420次正式往返，输出RTT、吞吐、CPU、RSS和调用计数。只做匹配的C++ A/B，不直接进行张量绑定、真实LAN、多通道、纯C++ Gloo或MPI新对照。仍限制127.0.0.1且无加密；不修改生产后端。由于#25 workflow路径过滤包含engine/native/**，本PR同时自动触发[旧第七轮回归CI 46251332260](https://github.com/trade3403/gputocup/actions/runs/46251332260)，非主动重复提交；现有连接器无取消动作，后续需收窄旧workflow路径，避免额外Runner占用。Wan17/81帧最近查询仍运行；#16严格精度问题仍待修复。下一步取真实报告后选择策略，继续C++张量传输、MPI小包基准与安全后端。
