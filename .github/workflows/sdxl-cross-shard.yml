@@ -1,0 +1,95 @@
+name: Real SDXL cross-runner UNet shard
+on:
+  pull_request:
+    paths:
+      - 'experiments/sdxl_cross_shard.py'
+      - '.github/workflows/sdxl-cross-shard.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CUDA_VISIBLE_DEVICES: ""
+  OMP_NUM_THREADS: "4"
+  MKL_NUM_THREADS: "4"
+  HF_HUB_DISABLE_XET: "1"
+  HF_HUB_DOWNLOAD_TIMEOUT: "180"
+jobs:
+  down:
+    name: Runner A - SDXL down and mid shard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy
+      - run: python -u experiments/sdxl_cross_shard.py down
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdxl-shard-down
+          path: exchange/down/
+          compression-level: 0
+          retention-days: 7
+  finish:
+    name: Runner ${{ matrix.phase }}
+    needs: down
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        phase: [up, reference]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdxl-shard-down
+          path: exchange/down
+      - run: python -u experiments/sdxl_cross_shard.py ${{ matrix.phase }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdxl-shard-${{ matrix.phase }}
+          path: exchange/${{ matrix.phase }}/
+          retention-days: 7
+  verify:
+    name: Compare real UNet outputs
+    needs: finish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sdxl-shard-*
+          path: downloaded
+      - run: |
+          mkdir -p exchange
+          for phase in down up reference; do mv "downloaded/sdxl-shard-$phase" "exchange/$phase"; done
+          python -u experiments/sdxl_cross_shard.py verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdxl-shard-comparison
+          path: exchange/verify/
+          retention-days: 7
