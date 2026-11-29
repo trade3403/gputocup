@@ -1,0 +1,37 @@
+name: Transport round 3 authenticated buffer reuse
+on:
+  pull_request:
+    paths:
+      - 'engine/tensor_transport_reuse.py'
+      - 'tests/test_transport_reuse.py'
+      - 'experiments/benchmark_transport_round3.py'
+      - '.github/workflows/transport-round3.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Security and buffer lifetime regression
+        run: |
+          set -o pipefail
+          mkdir -p results/transport3
+          python -m unittest discover -s tests -p test_transport_reuse.py -v 2>&1 | tee results/transport3/tests.log
+      - name: Matched authenticated transport memory and latency
+        run: |
+          set -o pipefail
+          lscpu > results/transport3/cpu.txt
+          python -m experiments.benchmark_transport_round3 | tee results/transport3/report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transport-round3-results
+          path: results/transport3/
+          retention-days: 7
