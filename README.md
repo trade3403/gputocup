@@ -319,3 +319,17 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 [PR #20](https://github.com/trade3403/gputocup/pull/20)，分支 `dev/transport-round2`，基于 #19，提交 `05846a14117960b45962ab39286fcad85f6daf7c`，Draft，3文件278行。新增 `experiments/benchmark_transport_round2.py`、`experiments/benchmark_mpi_transport.c` 和独立workflow。五组：Gloo、原始mTLS（明确关闭TCP_NODELAY）、优化mTLS（两端启用TCP_NODELAY）、Open MPI OB1 TCP、MPI UCX PML TCP。1KiB/1MiB/8MiB/32MiB，2预热5测量，两轮组内反序；全部往返必须字节一致。TLS A/B保留认证、加密、SHA256与原始Channel分配，不修改生产代码；MPI/UCX强制TCP loopback，不使用共享内存捷径，若UCX PML不可用则明确失败，不默默回退。MPI/UCX是C预分配buffer及另一确定性随机字节发生器，与Python/Gloo比较存在实现差异；未做安全等价、CPU占用/RSS、物理LAN或真实模型端到端验证。本轮不下载模型。
 
 [CI 46248723437](https://github.com/trade3403/gputocup/actions/runs/46248723437) 最新查询 in_progress，安装CPU/MPI环境中，暂无结果。#16严格精度验收仍失败待定位；LTX与Wan 17/81帧初查仍运行，不重跑。下一步读取#20实测结果，若NODELAY有效则独立回归后接入安全通信，再研究Gloo低复制适配、真实资源探测、同配置SDXL精度定位；MPI/UCX仅作候选，不提前选定生产后端。
+
+
+### #20 第二轮通信对照实测完成
+
+[CI 46248723437](https://github.com/trade3403/gputocup/actions/runs/46248723437) success，[完整报告](https://github.com/trade3403/gputocup/actions/runs/46248723437/artifacts/15304844372)。5种方案、4种消息大小、两轮每组5次正式往返，200次正式往返字节完全一致。第一轮中位RTT（ms）：
+
+| 每方向负载 | 原始mTLS | mTLS NODELAY | Gloo | MPI TCP | MPI UCX TCP |
+|---|---:|---:|---:|---:|---:|
+| 1 KiB | 81.964034 | 0.065900 | 0.059407 | 0.007210 | 0.008037 |
+| 1 MiB | 3.408826 | 3.477105 | 0.482955 | 0.357111 | 1.132063 |
+| 8 MiB | 28.144906 | 28.650744 | 2.643323 | 2.413222 | 9.078844 |
+| 32 MiB | 131.435733 | 132.690614 | 12.809416 | 10.376629 | 37.925950 |
+
+第二轮1KiB TLS control=81.996772ms、NODELAY=0.056587ms；双端NODELAY消除本实验小包异常，改善约1244–1449倍，保留TLS与SHA256。未改善大块吞吐（8MiB第一轮558.45 MiB/s vs Gloo6052.99、MPI TCP6630.14、MPI UCX TCP1762.34；第二轮MPI TCP6907.61、Gloo5548.48）。MPI TCP在本次测试最快，UCX TCP大块慢于Gloo。仅同Runner loopback，MPI C预分配与其他后端不等价，Gloo/MPI/UCX无等价TLS认证及哈希；不能据此推导物理LAN、CPU/RSS或端到端性能。建议独立提交NODELAY安全回归，Gloo作为PyTorch首选实验后端、MPI TCP保留候选；真实局域网及安全等价对照后再定默认。#20未合并。当前LTX、Wan 17/81帧仍运行，#16精度验收仍待修复。
