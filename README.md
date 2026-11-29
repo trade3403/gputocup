@@ -198,3 +198,19 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 - [sdxl-capped-numerical-diagnosis](https://github.com/trade3403/gputocup/actions/runs/46240403381/artifacts/15301418929)
 
 #14 完整双机生图：A 正在准备第1步请求，B 等待接收，未完成任何完整步的确认。其他线路 FLUX 修复版、Z-Image、LTX、Wan 17/81帧、C++ SDXL、DeepSeek 长输出均运行中；Qwen 两个长输出实验及 Distributed Llama 已完成。下一步先取最终输出和报告，不重复运行中的任务。
+
+
+### 新完成实验（2026-11-29 08:21 UTC 查询）
+
+- DeepSeek #7 长输出 CI 已成功结束。消息页微调前后均用尽4096 token，HTML不完整，0/9；聊天页前后均完整、8/8静态检查，但含JS，现有静态安全门禁跳过截图；没有可用于视觉验收的DeepSeek截图。heldout loss 2.6528754→2.6431878，adapter reload error 0；4步训练22.554s，整个实验4725.745s（约78分46秒），峰值10885956 KiB（10.38 GiB）。不能认为产品级编程训练成功。下一步限制思考输出、完善训练样本和安全隔离JS渲染。
+- FLUX #13 修复版 CI 成功，1024×1024、4步、Q8_0权重，生成1574.708s（26分15秒），子进程峰值8636860 KiB（8.24 GiB）。公开兼容VAE下载和引擎运行成功；画质待人工核查，未做8GB硬限制。
+- #8 stable-diffusion.cpp SDXL CI 成功，生成进程墙钟时间1:09:27，峰值7839100 KiB（7.48 GiB），采样3594.33s。与PyTorch基准不同引擎，不能视为像素一致或8GB硬限制通过；Distributed Llama 同一CI已成功。
+- #14 双机完整生成：主节点已收到第16步响应，第17步正在接收，辅节点已上传第17步响应；尚未完成最终VAE与精度检查。Wan 17/81帧、Z-Image、LTX仍运行中。
+
+新增产物下载入口（有保留期限）：
+- [im-ui-4096-deepseek-15b](https://github.com/trade3403/gputocup/actions/runs/46235439309/artifacts/15301453765)
+- [im-ui-4096-qwen-coder-05b](https://github.com/trade3403/gputocup/actions/runs/46235439309/artifacts/15300455751)
+- [im-ui-4096-qwen-coder-15b](https://github.com/trade3403/gputocup/actions/runs/46235439309/artifacts/15300052585)
+- [media-cpu-flux-klein](https://github.com/trade3403/gputocup/actions/runs/46238942224/artifacts/15302446021)
+- [upstream-sdxl](https://github.com/trade3403/gputocup/actions/runs/46235844684/artifacts/15302635142)
+- [upstream-llama](https://github.com/trade3403/gputocup/actions/runs/46235844684/artifacts/15300336104)
