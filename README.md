@@ -680,3 +680,7 @@ PR #44 run 46259725563 success artifact 15309820898. Two native trials strict de
 
 ### Two-process pipeline verified; latency ablation
 PR #45 run 46260194112 success artifact 15310001001. Same runner hybrid single process 39.9077/40.066 tok/s, pipeline 10.0854 tok/s; prefill 69.3057 ms, max error 0.000396729, 5 tokens matched, application wire bytes 39996. RSS KiB baseline/client/server 495260/328472/174228. Loopback only. New dev/native-pipeline-latency compares baseline TCP, NODELAY, NODELAY+coalesced frame in reversed order; remote roundtrip includes compute. Nagle/delayed ACK hypothesis not confirmed yet. CI pending.
+
+
+### Pipeline latency verified; configurable partition sweep
+PR #46 run 46260405190 success artifact 15309484865. Mean baseline/NODELAY/fused/single hybrid decode 10.013945/39.9485/40.36955/40.78095 tok/s; all 5 tokens matched, pipeline max error 0.000411987. Loopback only. New dev/native-pipeline-partition supports split 1..11 with peer handshake; CI sweeps 2/4/6/8/10 twice in reversed order, fused TCP, RSS and reference parity. Manual partition only; automatic heterogeneous scheduling and LAN pending.
