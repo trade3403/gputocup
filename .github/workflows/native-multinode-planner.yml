@@ -5,6 +5,12 @@ on:
       - 'engine/native/multinode_planner.hpp'
       - 'experiments/test_multinode_planner.cpp'
       - '.github/workflows/native-multinode-planner.yml'
+  pull_request:
+    paths:
+      - 'engine/native/multinode_planner.hpp'
+      - 'experiments/test_multinode_planner.cpp'
+      - '.github/workflows/native-multinode-planner.yml'
+  workflow_dispatch:
 jobs:
   planner:
     runs-on: ubuntu-24.04
