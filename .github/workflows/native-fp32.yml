@@ -1,0 +1,61 @@
+name: Native C++ tensor phase 1 FP32 matmul
+on:
+  pull_request:
+    paths:
+      - 'engine/native/fp32_matmul.hpp'
+      - 'tests/test_native_fp32.cpp'
+      - 'experiments/benchmark_native_fp32.cpp'
+      - 'experiments/native_fp32/**'
+      - '.github/workflows/native-fp32.yml'
+permissions:
+  contents: read
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  GGML_REVISION: "bb877c0c51f38c52ee2d5e41d58e3d0c20f3fed4"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: C++ strict FP32 regression and sanitizers
+        run: |
+          set -euo pipefail
+          mkdir -p results/fp32
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math -Wall -Wextra -Werror tests/test_native_fp32.cpp -o /tmp/fp32-test
+          /tmp/fp32-test
+          g++ -std=c++17 -O1 -ffp-contract=off -fno-fast-math -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie tests/test_native_fp32.cpp -o /tmp/fp32-san
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 /tmp/fp32-san
+          lscpu > results/fp32/cpu.txt
+          g++ --version > results/fp32/compiler.txt
+      - name: Build pinned native GGML and OpenBLAS control
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libopenblas-pthread-dev
+          dpkg-query -W libopenblas-pthread-dev > results/fp32/openblas-version.txt
+          git init /tmp/ggml-src
+          git -C /tmp/ggml-src fetch --depth=1 https://github.com/ggml-org/ggml.git "$GGML_REVISION"
+          git -C /tmp/ggml-src checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/ggml-src rev-parse HEAD)" = "$GGML_REVISION"
+          git -C /tmp/ggml-src rev-parse HEAD > results/fp32/ggml-revision.txt
+          cmake -S experiments/native_fp32 -B /tmp/fp32-build -DCMAKE_BUILD_TYPE=Release -DGGML_SOURCE=/tmp/ggml-src
+          cmake --build /tmp/fp32-build --target fp32-bench --parallel 2
+      - name: Matched one-thread FP32 matrices
+        run: |
+          set -euo pipefail
+          {
+            for shape in decode text spatial wide ragged; do
+              for mode in direct fixed adaptive openblas ggml; do timeout 120s /tmp/fp32-build/fp32-bench "$mode" "$shape" 1; done
+              for mode in ggml openblas adaptive fixed direct; do timeout 120s /tmp/fp32-build/fp32-bench "$mode" "$shape" 2; done
+            done
+          } | tee results/fp32/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-fp32-results
+          path: results/fp32/
+          retention-days: 7
