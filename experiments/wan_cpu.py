@@ -1,0 +1,114 @@
+"""Wan 2.1 1.3B short-video smoke test, with bounded disk use."""
+import ctypes
+import gc
+import json
+import resource
+import tempfile
+import time
+from pathlib import Path
+
+import torch
+from accelerate import init_empty_weights
+from accelerate.utils import set_module_tensor_to_device
+from diffusers import AutoencoderKLWan, WanPipeline, WanTransformer3DModel
+from diffusers import UniPCMultistepScheduler
+from diffusers.utils import export_to_video
+from huggingface_hub import hf_hub_download, snapshot_download
+from safetensors import safe_open
+from transformers import AutoConfig, AutoTokenizer, UMT5EncoderModel
+
+MODEL = "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
+REV = "0fad780a534b6463e45facd96134c9f345acfa5b"
+PROMPT = ("Anime illustration of a silver-haired adult traveler wearing a navy blue cloak "
+          "on a stone bridge, gentle wind moves the cloak, slow camera pan, morning sunlight.")
+FRAMES, WIDTH, HEIGHT, STEPS = 5, 448, 256, 8
+
+def release():
+    gc.collect()
+    ctypes.CDLL("libc.so.6").malloc_trim(0)
+
+@torch.inference_mode()
+def encode():
+    tokenizer = AutoTokenizer.from_pretrained(MODEL, subfolder="tokenizer", revision=REV)
+    config = AutoConfig.from_pretrained(MODEL, subfolder="text_encoder", revision=REV)
+    with init_empty_weights():
+        encoder = UMT5EncoderModel(config)
+    expected = set(encoder.state_dict())
+    index_path = hf_hub_download(MODEL, "text_encoder/model.safetensors.index.json", revision=REV)
+    mapping = json.loads(Path(index_path).read_text())["weight_map"]
+    loaded = set()
+    for shard in sorted(set(mapping.values())):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = hf_hub_download(MODEL, "text_encoder/"+shard, revision=REV, local_dir=tmp)
+            with safe_open(path, framework="pt", device="cpu") as f:
+                for name in f.keys():
+                    if name not in expected:
+                        continue
+                    value = f.get_tensor(name)
+                    dtype = torch.bfloat16 if value.is_floating_point() else value.dtype
+                    set_module_tensor_to_device(encoder, name, "cpu", value=value, dtype=dtype)
+                    loaded.add(name)
+                    del value
+            print("Loaded and released shard:", shard, flush=True)
+        release()
+    encoder.tie_weights()
+    missing = [name for name, p in encoder.named_parameters() if p.is_meta]
+    if missing:
+        raise RuntimeError(f"Missing encoder parameters: {missing[:10]}")
+    # Nonpersistent buffers initialized normally, no random or missing weights allowed.
+    for name, buf in encoder.named_buffers():
+        if buf.is_meta:
+            raise RuntimeError(f"Unexpected meta buffer: {name}")
+    encoder.eval()
+    tokens = tokenizer(PROMPT, padding="max_length", max_length=128, truncation=True,
+                       return_attention_mask=True, return_tensors="pt")
+    embeddings = encoder(**tokens).last_hidden_state
+    length = int(tokens.attention_mask.sum())
+    embeddings[:, length:] = 0
+    if not torch.isfinite(embeddings).all():
+        raise RuntimeError("Nonfinite text embeddings")
+    return embeddings.clone()
+
+@torch.inference_mode()
+def main():
+    if torch.version.cuda is not None:
+        raise RuntimeError("CPU-only PyTorch required")
+    torch.set_num_threads(4)
+    torch.set_num_interop_threads(1)
+    start = time.perf_counter()
+    out = Path("results/wan")
+    out.mkdir(parents=True, exist_ok=True)
+    embeddings = encode()
+    release()
+    print("Text encoder released", flush=True)
+    transformer = WanTransformer3DModel.from_pretrained(MODEL, subfolder="transformer",
+        revision=REV, torch_dtype=torch.bfloat16, use_safetensors=True, low_cpu_mem_usage=True)
+    vae = AutoencoderKLWan.from_pretrained(MODEL, subfolder="vae",
+        revision=REV, torch_dtype=torch.float32, use_safetensors=True, low_cpu_mem_usage=True)
+    scheduler = UniPCMultistepScheduler.from_pretrained(MODEL, subfolder="scheduler",
+        revision=REV, flow_shift=3.0)
+    pipe = WanPipeline(tokenizer=None, text_encoder=None, transformer=transformer,
+                       vae=vae, scheduler=scheduler).to("cpu")
+    def progress(p, i, t, kwargs):
+        print(f"Wan denoise {i+1}/{STEPS}", flush=True)
+        return kwargs
+    frames = pipe(prompt_embeds=embeddings, height=HEIGHT, width=WIDTH,
+                  num_frames=FRAMES, num_inference_steps=STEPS, guidance_scale=1.0,
+                  max_sequence_length=128, generator=torch.Generator().manual_seed(42),
+                  callback_on_step_end=progress, output_type="pil").frames[0]
+    assert len(frames) == FRAMES
+    assert all(frame.size == (WIDTH,HEIGHT) for frame in frames)
+    frames[0].save(out/"first-frame.png")
+    frames[-1].save(out/"last-frame.png")
+    export_to_video(frames, str(out/"wan-short.mp4"), fps=8)
+    report = dict(model=MODEL, revision=REV, size=[WIDTH,HEIGHT], frames=FRAMES, fps=8,
+                  steps=STEPS, seed=42, prompt=PROMPT, guidance=1.0,
+                  text_max_length=128, text_and_denoise_precision="bfloat16",
+                  vae_precision="float32", elapsed_seconds=time.perf_counter()-start,
+                  peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                  scope="single CPU feasibility smoke test; reduced frames, resolution, steps and guidance; not production quality")
+    (out/"report.json").write_text(json.dumps(report, indent=2))
+    print(json.dumps(report,indent=2),flush=True)
+
+if __name__ == "__main__":
+    main()
