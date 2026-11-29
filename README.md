@@ -518,3 +518,15 @@ SDXL请求尺寸第一/二轮有效往返吞吐分别487.43→596.77、494.01→
 ### PR #30：C++内存阶段2——静态计算图生命周期及区间复用（2026-11-29）
 
 [PR #30](https://github.com/trade3403/gputocup/pull/30)，分支 `dev/native-liveness-arena`，基于 #29，提交 `6db3a1145d54585dd9289332103c206b11761186`，Draft，4文件265行。实际读取 ggml `src/ggml-alloc.c` blob 90082d8619d985fef1bbbf2c36627447bbd1a5a7 中子节点/视图引用计数、最后使用及空闲区间回收机制，独立实现 `engine/native/liveness_arena.hpp`。静态拓扑顺序DAG，每节点一个独立输出，最后使用区间包含消费者执行时刻；显式保留输出至末尾；64B对齐、最佳匹配分割、相邻空闲区间合并、空闲尾部扩展、预算检查、独立存活重叠审计（最多4096节点）。非全局最优布局；不支持视图别名、原地操作、动态shape或异步读写，不含外部权重及整机内存硬限。[CI 46253491916](https://github.com/trade3403/gputocup/actions/runs/46253491916) 首查in_progress；固定回归、200组随机DAG独立存活容量枚举、ASan/UBSan；三种合成FP32图chain/skip/mixed，对照fresh/上一轮pool/arena，8次执行、两轮反序，共144图次，逐元素与独立周期参考值核对，记录规划/计算/总耗时、峰值RSS、池拥有容量及存活下界。256MiB payload预算，非真实模型推理或模型精度验证。后续取实际结果并优化碎片/预算，再研究异构分片与真实张量绑定。未主动重复旧CI。
+
+
+### #30 C++内存阶段2实测完成
+
+[CI 46253491916](https://github.com/trade3403/gputocup/actions/runs/46253491916) completed/success；原内存池回归、200组随机DAG、ASan/UBSan及18组144次合成FP32图执行全部通过，逐元素参考值一致。[报告](https://github.com/trade3403/gputocup/actions/runs/46253491916/artifacts/15307415060)。同Runner两轮反序（第一轮/第二轮）：
+| 图 | fresh wall(s) | pool wall(s) | arena wall(s) | fresh/pool/arena owned峰值(MiB) | fresh/pool/arena RSS峰值(MiB，第一轮) |
+|---|---:|---:|---:|---:|---:|
+| chain | 2.2413/2.2561 | 1.7470/1.7550 | 1.7240/1.7327 | 96/120/112 | 115.4/123.4/115.4 |
+| skip | 2.8102/2.7760 | 2.2163/2.2170 | 2.2270/2.2349 | 128/152/128 | 147.5/155.4/131.4 |
+| mixed | 2.5198/2.5342 | 2.0152/2.0124 | 1.9543/1.9717 | 119/239/120 | 139.4/242.4/123.3 |
+
+arena每组8次图执行仅一次实际分配，fresh48次、pool4–5次；混合图相比pool峰值owned降低约49.8%、RSS降低约49.1%，wall降低约2–3%；相比fresh mixed RSS降低约11.6%、wall降低约22%。skip arena wall比pool略慢但内存更低；chain arena容量112MiB高于96MiB存活下界，存在16MiB布局额外开销，mixed差1MiB、skip达到下界。不是通用最优算法；计时包括计算/校验、规划及setup另计，非真实模型。#30仍Draft，未接入真实模型，未支持别名、原地/异步、动态形状或整机8GB硬限。下一步优先内存布局多策略（降低碎片）、精确预算准入及C++真实张量/异构分片接口，而非扩大缓存。#16精度问题仍待解决。
