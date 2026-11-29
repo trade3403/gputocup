@@ -1,0 +1,80 @@
+name: Transport round 10 native final comparison
+on:
+  pull_request:
+    paths:
+      - 'experiments/benchmark_native_competitors.cpp'
+      - '.github/workflows/native-final-comparison.yml'
+permissions:
+  contents: read
+env:
+  OMP_NUM_THREADS: "1"
+  GLOO_REVISION: "660d0384bd05f8068d7c309c2688f0da0f270775"
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build native C++ and standalone competitors
+        run: |
+          set -euo pipefail
+          mkdir -p results/native-final
+          lscpu > results/native-final/cpu.txt
+          g++ --version > results/native-final/compiler.txt
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror -pthread tests/test_native_batch.cpp -o /tmp/final-test
+          timeout 90s /tmp/final-test
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror experiments/benchmark_native_batch.cpp -o /tmp/native-final
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends openmpi-bin libopenmpi-dev libucx0
+          ompi_info --all > results/native-final/ompi-info.txt
+          dpkg-query -W openmpi-bin libopenmpi-dev libucx0 > results/native-final/versions.txt
+          grep -q 'MCA pml: ucx' results/native-final/ompi-info.txt
+          mpicxx -std=c++17 -DOMPI_SKIP_MPICXX -O3 -Wall -Wextra -Werror experiments/benchmark_native_competitors.cpp -o /tmp/mpi-final
+          git init /tmp/gloo-src
+          git -C /tmp/gloo-src fetch --depth=1 https://github.com/pytorch/gloo.git "$GLOO_REVISION"
+          git -C /tmp/gloo-src checkout --detach FETCH_HEAD
+          test "$(git -C /tmp/gloo-src rev-parse HEAD)" = "$GLOO_REVISION"
+          git -C /tmp/gloo-src rev-parse HEAD > results/native-final/gloo-revision.txt
+          cmake -S /tmp/gloo-src -B /tmp/gloo-build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/tmp/gloo-install -DUSE_CUDA=OFF -DUSE_ROCM=OFF -DUSE_MPI=OFF -DUSE_REDIS=OFF -DUSE_IBVERBS=OFF -DBUILD_TEST=OFF -DBUILD_BENCHMARK=OFF -DUSE_LIBUV=OFF
+          cmake --build /tmp/gloo-build --parallel 2
+          cmake --install /tmp/gloo-build
+          g++ -std=c++20 -DBENCH_GLOO -O3 -pthread -I/tmp/gloo-install/include experiments/benchmark_native_competitors.cpp /tmp/gloo-install/lib/libgloo.a -o /tmp/gloo-final
+      - name: Same runner native C++ Gloo MPI UCX comparison
+        run: |
+          set -euo pipefail
+          cpp() { timeout 120s /tmp/native-final "$1" "$2"; }
+          gloo() {
+            for n in 1024 1048576 8388608 33554432 108115920; do
+              dir=$(mktemp -d)
+              timeout 120s /tmp/gloo-final "$n" "$1" "$dir"
+              rm -rf "$dir"
+            done
+          }
+          mpi() {
+            for n in 1024 1048576 8388608 33554432 108115920; do
+              timeout 120s mpirun -np 2 --bind-to none --mca pml ob1 --mca btl self,tcp --mca btl_tcp_if_include lo /tmp/mpi-final MPI_TCP "$n" "$1"
+            done
+          }
+          ucx() {
+            for n in 1024 1048576 8388608 33554432 108115920; do
+              timeout 120s env UCX_TLS=tcp,self UCX_NET_DEVICES=lo mpirun -np 2 --bind-to none --mca pml ucx --mca pml_ucx_tls any --mca pml_ucx_devices any /tmp/mpi-final MPI_UCX_TCP "$n" "$1"
+            done
+          }
+          {
+            for mode in default buffer batch both; do cpp "$mode" 1; done
+            gloo 1
+            mpi 1
+            ucx 1
+            ucx 2
+            mpi 2
+            gloo 2
+            for mode in both batch buffer default; do cpp "$mode" 2; done
+          } | tee results/native-final/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-final-comparison-results
+          path: results/native-final/
+          retention-days: 7
