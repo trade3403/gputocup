@@ -1,4 +1,4 @@
-name: IM UI CPU model comparison
+name: IM UI CPU 4096-token comparison
 on:
   pull_request:
     paths:
@@ -12,7 +12,7 @@ jobs:
   compare:
     name: CPU ${{ matrix.model }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -45,7 +45,7 @@ jobs:
       - name: Baseline inference, LoRA training, adapter reload and held-out evaluation
         env:
           MODEL: ${{ matrix.model }}
-        run: python -u experiments/im_ui_cpu.py "$MODEL" --steps 4 --new-tokens 512
+        run: python -u experiments/im_ui_cpu.py "$MODEL" --steps 4 --new-tokens 4096
       - name: Install Chromium and Chinese fonts
         run: |
           sudo apt-get update -qq
@@ -57,7 +57,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: im-ui-cpu-${{ matrix.model }}
+          name: im-ui-4096-${{ matrix.model }}
           path: results/
           if-no-files-found: warn
           retention-days: 7

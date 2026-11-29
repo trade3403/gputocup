@@ -96,9 +96,9 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("model", choices=MODELS)
     p.add_argument("--steps", type=int, default=4)
-    p.add_argument("--new-tokens", type=int, default=512)
+    p.add_argument("--new-tokens", type=int, default=4096)
     args = p.parse_args()
-    if not 1 <= args.steps <= 32 or not 64 <= args.new_tokens <= 1024:
+    if not 1 <= args.steps <= 32 or not 64 <= args.new_tokens <= 4096:
         p.error("invalid test budget")
     if torch.version.cuda is not None:
         raise RuntimeError("CPU-only PyTorch required")
@@ -109,7 +109,7 @@ def main():
     out = Path("results")/args.model
     out.mkdir(parents=True, exist_ok=True)
     repo = MODELS[args.model]
-    rev = HfApi().model_info(repo).sha
+    rev = {"qwen-coder-05b":"ea3f2471cf1b1f0db85067f1ef93848e38e88c25", "qwen-coder-15b":"2e1fd397ee46e1388853d2af2c993145b0f1098a", "deepseek-15b":"ad9f0ae0864d7fbcd1cd905e3c6c5b069cc8b562"}[args.model]
     path = snapshot_download(repo, revision=rev, allow_patterns=[
         "config.json", "generation_config.json", "*.safetensors", "*.safetensors.index.json",
         "tokenizer.json", "tokenizer_config.json", "vocab.json", "merges.txt",
@@ -149,8 +149,9 @@ def main():
                     pad_token_id=tok.pad_token_id)
             tail=generated[0,ids.shape[1]:]
             raw=tok.decode(tail,skip_special_tokens=True)
+            (out/f"{phase}-{i+1}-with-special-tokens.log").write_text(tok.decode(tail,skip_special_tokens=False))
             (out/f"{phase}-{i+1}.txt").write_text(raw)
-            item=dict(task=i+1, generated_tokens=len(tail), seconds=time.perf_counter()-t,
+            item=dict(task=i+1, generated_tokens=len(tail), hit_token_budget=len(tail)==args.new_tokens, seconds=time.perf_counter()-t,
                       **score(raw,words,tags))
             result.append(item)
             print(phase,json.dumps(item,ensure_ascii=False),flush=True)
