@@ -333,3 +333,12 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 | 32 MiB | 131.435733 | 132.690614 | 12.809416 | 10.376629 | 37.925950 |
 
 第二轮1KiB TLS control=81.996772ms、NODELAY=0.056587ms；双端NODELAY消除本实验小包异常，改善约1244–1449倍，保留TLS与SHA256。未改善大块吞吐（8MiB第一轮558.45 MiB/s vs Gloo6052.99、MPI TCP6630.14、MPI UCX TCP1762.34；第二轮MPI TCP6907.61、Gloo5548.48）。MPI TCP在本次测试最快，UCX TCP大块慢于Gloo。仅同Runner loopback，MPI C预分配与其他后端不等价，Gloo/MPI/UCX无等价TLS认证及哈希；不能据此推导物理LAN、CPU/RSS或端到端性能。建议独立提交NODELAY安全回归，Gloo作为PyTorch首选实验后端、MPI TCP保留候选；真实局域网及安全等价对照后再定默认。#20未合并。当前LTX、Wan 17/81帧仍运行，#16精度验收仍待修复。
+
+
+### PR #21：第三轮通信优化：安全接收缓冲区复用（2026-11-29）
+
+[PR #21](https://github.com/trade3403/gputocup/pull/21)，分支 `dev/transport-round3`，基于 #20，提交 `3949000892e0d9f95be5efbf7dac7e8479fb3fdd`，Draft，4文件286行。新增可选 `engine/tensor_transport_reuse.py` 的 ReuseChannel：启用 TCP_NODELAY、保持原CPU1帧、mTLS和SHA256；receive_into 使用调用方预分配连续可写缓冲区，容量/帧序号/摘要不合法即关闭连接；返回共享内存视图，调用方必须等待校验成功后读取且消费者结束后才可复用。不是内核零复制，不改变原Channel或SDXL生产执行器。新增互操作、只读参数、容量不足和摘要错误测试，并继承原传输安全回归。
+
+实验同一Runner、两种方案均启用NODELAY且相同认证/哈希，比较每帧分配 vs 缓冲区复用，独立进程对、每组2预热5计时、两轮反序，1KiB/1MiB/8MiB/32MiB/108115920 bytes（最后为SDXL实测请求尺寸的合成数据，不是真实activation）。逐次字节一致，记录RTT/吞吐/双角色进程CPU时间与峰值RSS，CPU含预热校验，RSS含进程启动/缓冲/数据准备。没有真实模型下载、异步流水线、多通道、物理LAN或Gloo/MPI新同机复测；后者沿用#20历史基准而不宣称严格同次比较。
+
+[CI 46249239406](https://github.com/trade3403/gputocup/actions/runs/46249239406) 初查in_progress，暂无结论。下一步取实际报告，若收益有限则拆分TLS/哈希/复制成本；验证有界异步缓冲池与Gloo/MPI适配、无损压缩V2及#16精度定位。#20通过，#16严格验收待修复；LTX、Wan17/81帧初查仍运行，不重复提交大型模型。
