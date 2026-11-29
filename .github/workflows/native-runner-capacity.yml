@@ -1,0 +1,23 @@
+name: Native runner capacity
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/native-runner-capacity.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capacity:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Measure physical and cgroup resources
+        run: |
+          free -b
+          grep -E 'MemTotal|MemAvailable|SwapTotal' /proc/meminfo
+          nproc
+          lscpu
+          df -B1 "$PWD"
+          cat /proc/self/cgroup
+          for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.swap.max; do
+            if test -r "$f"; then echo "$f"; cat "$f"; fi
+          done

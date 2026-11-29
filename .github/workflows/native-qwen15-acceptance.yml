@@ -1,0 +1,60 @@
+name: Native Qwen 1.5B FP32 acceptance
+on:
+  pull_request:
+    paths:
+      - 'experiments/*qwen15_native*'
+      - '.github/workflows/native-qwen15-acceptance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qwen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OPENBLAS_NUM_THREADS: "1"
+      OMP_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.49.0 safetensors==0.5.3
+          python experiments/export_qwen15_native.py
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_qwen15_native_cached.cpp -lopenblas -o /tmp/qwen
+          mkdir -p results/report
+          for mode in blas native hybrid; do
+            sudo systemd-run --quiet --wait --pipe --collect -p MemoryMax=12G -p MemorySwapMax=0 -p WorkingDirectory="$PWD" /usr/bin/env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /usr/bin/time -v timeout 600 /tmp/qwen "$mode" >"results/report/$mode.txt" 2>&1
+            cat "results/report/$mode.txt"
+          done
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_qwen15_native_lan.cpp -lopenblas -o /tmp/qwen-lan
+          ends=$(/tmp/qwen-lan plan)
+          echo "ends=$ends"
+          export PIPELINE_MODE=fused
+          caps=(3G 6G 12G)
+          pids=()
+          for rank in 2 1 0; do
+            sudo systemd-run --quiet --wait --pipe --collect -p "MemoryMax=${caps[$rank]}" -p MemorySwapMax=0 -p WorkingDirectory="$PWD" /usr/bin/env PIPELINE_MODE=fused OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /usr/bin/time -v timeout 120 /tmp/qwen-lan "$rank" $ends >"results/report/rank-$rank.txt" 2>&1 &
+            pids+=($!)
+            if [ "$rank" != 0 ]; then
+              for i in $(seq 1 300); do
+                grep -qx ready "results/report/rank-$rank.txt" && break
+                sleep 0.1
+              done
+              grep -qx ready "results/report/rank-$rank.txt"
+            fi
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+          cat results/report/rank-*.txt
+          grep -q matched_tokens=5 results/report/rank-0.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen15-native-report
+          path: results/report/

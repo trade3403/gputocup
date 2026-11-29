@@ -240,3 +240,28 @@ SDXL 使用固定 checkpoint `462165984030d82259a11f4367a4eed129e94a7b`、官方
 
 ## Stage 9 isolated LAN CI
 CI 46265257491 success. Three network namespaces, systemd MemoryMax 4/8/16 GiB, no swap, netem 0.25 ms egress and 100 Mbit/1 Gbit. GPT-2 ends 1,11,12. Same-run fastest baseline 38.573 tok/s, RSS 495444 KiB. 100 Mbit: 33.8332 tok/s, prefill 0.0734226 s, RSS 189580/285480/35108 KiB. 1 Gbit: 35.2383 tok/s, prefill 0.0705047 s, RSS 189580/285476/35236 KiB. Both 5/5 tokens, max error 0.000396729, application bytes 79992. Functional simulation passed; no explicit throughput gate, single short run per rate, loopback calibration, no physical heterogeneous hosts or aggregate 28 GiB RAM validation. Physical LAN acceptance remains outstanding. Proceed to stage 10 model validation without claiming physical acceptance.
+
+## Stage 10 Qwen first gate
+CI 46265665320 success. Qwen2.5-0.5B FP32 full prefix recompute: OpenBLAS 3.09026 tok/s, RSS 1939036 KiB, max abs 2.71797e-05; native strict 0.932556 tok/s, RSS 1938152 KiB, max abs 0.000115395. Both 5/5 tokens. Prefer BLAS for this workload. Next cached decode comparison, then distributed model acceptance. No hard memory cap or long context acceptance yet.
+
+Qwen cached CI 46265927986 success: 3 GiB MemoryMax, no swap. BLAS 4.78028 tok/s RSS 1939520 KiB error 2.69413e-05; native 9.63681 RSS 1938320 error 0.000105858; hybrid 9.73481 RSS 1939516 error 3.71933e-05. All 5/5 tokens; four timed decode steps, one trial each. Hybrid 2.04x BLAS; not long-context or physical distributed acceptance. Next: partition Qwen weights and caches across nodes.
+
+Qwen three-rank CI 46266244422 success: ends 1,2,24; BLAS 4.02246, native 11.1169, hybrid 10.9813, distributed 10.7711 tok/s. Hybrid RSS 1938732 KiB; ranks 598124/65184/1289188 KiB; max abs 4.1008e-05 identical to hybrid; 5/5 tokens, 100472 application bytes. Same runner loopback, estimated planner costs, four timed decode steps. Next larger Qwen model; physical LAN and long context pending.
+
+Qwen 1.5B CI 46266527196 passed: BLAS 1.2916, native 2.84614, hybrid 2.76824, distributed 2.75568 tok/s; hybrid RSS 6039976 KiB; ranks 1103244/190592/4761704 KiB; ends 1,2,28; max abs 5.6278e-05, 5/5 tokens. Same runner, estimated planner, four timed decode steps. Next DeepSeek R1 Distill Qwen 1.5B.
+
+DeepSeek R1 Distill Qwen 1.5B CI 46267427532 passed after untied output head fix. BLAS 1.30826, native 2.81696, hybrid 2.80682, distributed 2.80553 tok/s; hybrid RSS 6951412 KiB; ranks 2014900/190596/4761716 KiB; ends 1,2,28; 5/5 tokens, max abs 0.000166059. Same runner, estimated costs, four timed decode steps. Next Llama architecture acceptance.
+
+TinyLlama 1.1B CI 46268199332 passed; BLAS 2.0502, native 6.20673, hybrid 6.12143, distributed 6.17454 tok/s; hybrid RSS 4305212 KiB, ranks 691368/179108/3449048 KiB; ends 1,2,22; 5/5 tokens, max abs 3.14713e-05. All Qwen and DeepSeek regression jobs passed. Same runner, estimated planner costs, four timed decode steps. Physical heterogeneous LAN, long context and models exceeding every individual node budget remain unverified.
+
+Four independent hosted runner capacity CI 46268950585: four distinct boot IDs, overlapping execution, 16 vCPUs total, ~61.88 GiB VM memory, planned process caps 3/6/12/12 GiB. Overlay TCP CI 46272215851: 12/12 directed HTTP/TCP probes passed; Tailscale ping samples 1–196 ms, mixed direct and DERP paths. No throughput or distributed inference measured yet. Next: four-rank model inference over overlay, then 7B FP32 sharded loading.
+
+
+### Four independent runner Qwen FP32 acceptance
+
+CI [46272827180](https://github.com/trade3403/gputocup/actions/runs/46272827180): all four jobs passed over authenticated Tailscale TCP. Qwen2.5-0.5B, partition ends 1/2/3/24, 3/6/12/12 GiB caps, 5/5 greedy tokens, max absolute logit error 4.14848e-05, 4.72072 cached decode tokens/s (four timed steps), application wire bytes 150708. Rank peak RSS KiB: 598828/65412/65832/1231504. Functional cross-VM acceptance only; no same-run single-node baseline, physical LAN or aggregate large-model capacity proof. Each runner exports the small fixture locally; larger models require streamed rank-specific weights. Next target: 7B FP32 aggregate capacity acceptance.
+
+
+### Four independent runner Qwen 7B FP32 acceptance
+
+CI [46273801430](https://github.com/trade3403/gputocup/actions/runs/46273801430): four jobs passed, partition ends 1/2/15/28, 3/6/12/12 GiB inference caps, 5/5 greedy tokens, max absolute logit error 9.53674e-05, 0.507691 cached decode tokens/s (four timed steps), 602292 application wire bytes. Rank peak RSS KiB 932628/919096/11843640/11843700. Embedding and output head streamed from disk; rank-local export and disk-offloaded reference preparation outside inference caps. Not all weights resident, no long-context or GPU speed comparison. Separate network probe CI 46273801369 failed; other eight workflows passed including this inference run. Network reliability remains open.

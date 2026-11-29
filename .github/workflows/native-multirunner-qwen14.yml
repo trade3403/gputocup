@@ -1,0 +1,87 @@
+name: Native eight runner Qwen 14B FP32 acceptance
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/native-multirunner-qwen14.yml'
+permissions:
+  contents: read
+jobs:
+  network:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'dev/native-model-acceptance')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        rank: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - name: Check network credential
+        env:
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          if [ -z "$TS_AUTHKEY" ]; then
+            echo "::error::Configure a restricted ephemeral Tailscale auth key in TS_AUTHKEY before dispatch."
+            exit 1
+          fi
+      - uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: gpucpu-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.rank }}
+      - name: Assert authenticated state
+        run: |
+          tailscale status --json | jq -e '.BackendState == "Running" and (.Self.TailscaleIPs | length > 0)' >/dev/null
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Prepare FP32 fixtures and C++ engine
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y libopenblas-pthread-dev
+          pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.49.0 safetensors==0.5.3 accelerate==1.4.0
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math experiments/replay_qwen14_native_eight.cpp -lopenblas -o /tmp/qwen-four
+          OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 python experiments/export_qwen14_native_rank.py ${{ matrix.rank }} $(/tmp/qwen-four plan)
+      - name: Run distributed inference
+        env:
+          RANK: ${{ matrix.rank }}
+          PREFIX: gpucpu-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          mkdir -p results/report /tmp/gpucpu-ready
+          self=$(tailscale ip -4)
+          printf '%s\n' "$RANK" > /tmp/gpucpu-ready/ready
+          python -m http.server 28899 --bind "$self" --directory /tmp/gpucpu-ready >/tmp/gpucpu-ready.log 2>&1 &
+          ready_pid=$!
+          trap 'kill "$ready_pid" 2>/dev/null || true' EXIT
+          deadline=$((SECONDS+3600))
+          args=()
+          for peer in 0 1 2 3 4 5 6 7; do
+            ip=""
+            while (( SECONDS < deadline )); do
+              if [ "$peer" = "$RANK" ]; then ip=$(tailscale ip -4); else
+                ip=$(tailscale status --json | jq -r --arg host "$PREFIX-$peer" '(.Peer // {}) | .[] | select(.HostName == $host) | .TailscaleIPs[] | select(contains(":") | not)' | head -n1)
+              fi
+              if [ -n "$ip" ] && [ "$(curl --noproxy '*' -fsS --connect-timeout 3 --max-time 5 "http://$ip:28899/ready" 2>/dev/null || true)" = "$peer" ]; then break; fi
+              ip=""
+              sleep 2
+            done
+            if [ -z "$ip" ]; then echo "::error::Rank $RANK timed out waiting for prepared peer $peer"; exit 1; fi
+            echo "READY rank=$RANK peer=$peer"
+            args+=("GPUCPU_NODE_$peer=$ip")
+          done
+          echo 'All eight peers prepared'
+          ends=$(/tmp/qwen-four plan)
+          echo "ends=$ends"
+          caps=(12G 12G 12G 12G 12G 12G 12G 12G)
+          sudo systemd-run --quiet --wait --pipe --collect -p "MemoryMax=${caps[$RANK]}" -p MemorySwapMax=0 -p WorkingDirectory="$PWD" /usr/bin/env "${args[@]}" GPUCPU_AUTHENTICATED_VPN=1 PIPELINE_MODE=fused OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 /usr/bin/time -v timeout 5400 /tmp/qwen-four "$RANK" $ends 2>&1 | tee "results/report/rank-$RANK.txt"
+          if [ "$RANK" = 0 ]; then grep -q matched_tokens=5 "results/report/rank-$RANK.txt"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen14-eight-rank-${{ matrix.rank }}
+          path: results/report/
