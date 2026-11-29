@@ -684,3 +684,7 @@ PR #45 run 46260194112 success artifact 15310001001. Same runner hybrid single p
 
 ### Pipeline latency verified; configurable partition sweep
 PR #46 run 46260405190 success artifact 15309484865. Mean baseline/NODELAY/fused/single hybrid decode 10.013945/39.9485/40.36955/40.78095 tok/s; all 5 tokens matched, pipeline max error 0.000411987. Loopback only. New dev/native-pipeline-partition supports split 1..11 with peer handshake; CI sweeps 2/4/6/8/10 twice in reversed order, fused TCP, RSS and reference parity. Manual partition only; automatic heterogeneous scheduling and LAN pending.
+
+
+### Partition sweep verified; planner prototype
+PR #47 run 46261000449 success artifact 15310530185. Mean decode single hybrid/2+10/4+8/6+6/8+4/10+2: 52.5105/53.6881/50.32365/52.74145/51.07/50.09595 tok/s. All five greedy tokens matched in ten trials. 4+8 lowest maximum RSS 272884 KiB vs single 495344 KiB. Loopback only. New dev/native-partition-planner exact two-node contiguous split selection with supplied memory and latency profiles, synthetic oracle and sanitizer pending; no live calibration or runtime integration yet.
