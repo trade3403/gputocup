@@ -1,0 +1,117 @@
+name: SDXL direct TCP pipeline and measured profiling
+on:
+  pull_request:
+    paths:
+      - 'experiments/sdxl_direct.py'
+      - '.github/workflows/sdxl-direct.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+env:
+  CUDA_VISIBLE_DEVICES: ""
+  OMP_NUM_THREADS: "2"
+  MKL_NUM_THREADS: "2"
+  HF_HUB_DISABLE_XET: "1"
+  HF_HUB_DOWNLOAD_TIMEOUT: "180"
+jobs:
+  direct:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned CPU runtime
+        run: |
+          pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.10.0
+          pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors numpy pillow sentencepiece protobuf ftfy
+          python -m py_compile experiments/sdxl_direct.py engine/cpu_planner.py engine/tensor_transport.py
+          mkdir -p results/direct
+          lscpu > results/direct/cpu.txt
+          pip freeze > results/direct/dependencies.txt
+      - name: Run direct 20-step pipeline with ephemeral loopback-only certificates
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PYTHONPATH="$PWD:$PWD/experiments"
+          certs="$(mktemp -d)"
+          worker=""
+          cleanup() { if [ -n "$worker" ]; then kill "$worker" 2>/dev/null || true; fi; rm -rf "$certs"; }
+          trap cleanup EXIT
+          (
+            cd "$certs"
+            umask 077
+            openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=ephemeral SDXL CI CA' -keyout ca.key -out ca.crt
+            for name in server client; do
+              openssl req -newkey rsa:2048 -nodes -subj "/CN=$name" -keyout "$name.key" -out "$name.csr"
+              if [ "$name" = server ]; then printf 'extendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost\n' > "$name.ext"; else printf 'extendedKeyUsage=clientAuth\n' > "$name.ext"; fi
+              openssl x509 -req -in "$name.csr" -CA ca.crt -CAkey ca.key -CAcreateserial -days 1 -extfile "$name.ext" -out "$name.crt"
+            done
+          )
+          mkdir -p results/direct/a results/direct/b
+          python -u experiments/sdxl_direct.py worker --cert-dir "$certs" --port-file "$certs/port" --threads 2 --out results/direct/b > results/direct/b.log 2>&1 &
+          worker=$!
+          for i in $(seq 1 120); do
+            if [ -s "$certs/port" ]; then break; fi
+            if ! kill -0 "$worker" 2>/dev/null; then cat results/direct/b.log; exit 1; fi
+            sleep 1
+          done
+          test -s "$certs/port"
+          set +e
+          python -u experiments/sdxl_direct.py coordinator --cert-dir "$certs" --port "$(cat "$certs/port")" --threads 2 --out results/direct/a 2>&1 | tee results/direct/a.log
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then tail -50 results/direct/b.log; exit "$code"; fi
+          wait "$worker"
+          worker=""
+          tail -10 results/direct/b.log
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdxl-memory-baseline
+          path: prior
+          run-id: 46235175226
+          github-token: ${{ github.token }}
+      - name: Verify exact final outputs and report measured pipeline timing
+        run: |
+          python - <<'PY'
+          import json,math,statistics
+          from pathlib import Path
+          import numpy as np
+          from PIL import Image
+          root=Path("results/direct")
+          a,b=[json.loads((root/p/"report.json").read_text()) for p in ("a","b")]
+          assert a["identity"]["pid"]!=b["identity"]["pid"] and a["identity"]["boot"]==b["identity"]["boot"]
+          assert a["peer"]==b["identity"] and b["peer"]==a["identity"]
+          assert [s["step"] for s in a["steps"]]==list(range(1,21))
+          assert [s["prediction"] for s in b["predictions"]]==list(range(1,41))
+          assert sum(x["bytes"] for s in a["steps"] for x in s["branches"])==sum(s["request_bytes"] for s in b["predictions"])
+          x,y=[np.asarray(Image.open(p).convert("RGB"),dtype=np.float64) for p in (next(Path("prior").rglob("sdxl-1024.png")),root/"a/sdxl-1024.png")]
+          u,v=[np.load(p,allow_pickle=False).astype(np.float64) for p in (next(Path("prior").rglob("latents.npy")),root/"a/latents.npy")]
+          assert x.shape==y.shape==(1024,1024,3) and u.shape==v.shape==(1,4,128,128)
+          d=np.abs(x-y); mse=float(np.mean(d*d))
+          q=dict(pixel_exact=bool(np.array_equal(x,y)),latent_exact=bool(np.array_equal(u,v)),
+                 pixel_max_abs=float(d.max()),pixel_mae=float(d.mean()),psnr_db=None if mse==0 else 20*math.log10(255/math.sqrt(mse)),
+                 latent_max_abs=float(np.abs(u-v).max()),latent_mae=float(np.abs(u-v).mean()),
+                 coordinator_peak_rss_kib=a["peak_rss_kib"],worker_peak_rss_kib=b["peak_rss_kib"],
+                 coordinator_seconds=a["total_seconds"],worker_seconds=b["total_seconds"],
+                 denoise_wall_seconds=sum(s["wall_seconds"] for s in a["steps"]),
+                 sum_down_seconds=sum(x["down_seconds"] for s in a["steps"] for x in s["branches"]),
+                 sum_up_seconds=sum(s["up_seconds"] for s in b["predictions"]),
+                 request_bytes=sum(s["request_bytes"] for s in b["predictions"]),
+                 response_bytes=sum(s["response_bytes"] for s in b["predictions"]),
+                 scope="one host, two processes with two threads each; prior baseline uses four threads; no matched serial timing or LAN speedup claim")
+          (root/"comparison.json").write_text(json.dumps(q,indent=2))
+          Image.fromarray(np.concatenate([x,y],axis=1).astype(np.uint8)).save(root/"side-by-side.png")
+          print(json.dumps(q,indent=2))
+          assert q["pixel_exact"] and q["latent_exact"], "strict parity failed; inspect retained outputs"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdxl-direct-pipeline-results
+          path: results/direct/
+          retention-days: 7
