@@ -44,7 +44,7 @@ int main(int argc,char** argv){
  if(argc==2&&std::string(argv[1])=="plan"){
  std::vector<NodeProfile> ps;for(size_t rank=0;rank<4;++rank){NodeProfile p{};p.budget=(3ULL<<30)<<std::min(rank,size_t(2));p.fixed=(256ULL<<20);p.fixed_ms=rank==0?1:0;for(size_t i=0;i<L;++i){p.layer_bytes.push_back(4ULL*(2*D*D+2*K*A*D+3*D*F+4*D+2*K*A)+2*K*A*64*4);p.layer_ms.push_back(1);}ps.push_back(p);}auto plan=plan_nodes(ps,{0.5,0.5,0.5});for(auto e:plan.ends)std::cout<<e<<" ";std::cout<<std::endl;return 0;}
  if(argc!=6)return 2;size_t rank=std::stoul(argv[1]);if(rank>=4)return 2;std::vector<size_t> ends;for(int i=2;i<6;++i)ends.push_back(std::stoul(argv[i]));if(!ends[0]||ends[0]>=ends[1]||ends[1]>=ends[2]||ends[2]>=ends[3]||ends[3]!=L)return 2;
- size_t vocab;double theta,eps;std::ifstream c("results/qwen7/config.txt");if(!(c>>vocab>>theta>>eps)||vocab!=151936)return 2;
+ size_t vocab;double theta,eps;std::ifstream c("results/qwen7/config.txt");if(!(c>>vocab>>theta>>eps)||vocab!=152064)return 2;
  std::vector<Layer> layers;for(size_t i=rank?ends[rank-1]:0;i<ends[rank];++i)layers.emplace_back(i);std::vector<Cache> caches(layers.size());
  auto run=[&](V x,size_t t){for(size_t i=0;i<layers.size();++i)x=block(std::move(x),layers[i],t,theta,eps,t==1?Backend::strict:Backend::openblas,caches[i]);return x;};
  int fd=rank<3?dial(28801+rank):-1;
