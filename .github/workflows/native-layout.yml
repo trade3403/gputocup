@@ -1,0 +1,50 @@
+name: Native C++ memory phase 3 layout strategies
+on:
+  pull_request:
+    paths:
+      - 'engine/native/layout_strategies.hpp'
+      - 'tests/test_native_layout.cpp'
+      - 'experiments/benchmark_native_layout.cpp'
+      - 'experiments/benchmark_layout_admission.cpp'
+      - '.github/workflows/native-layout.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile and verify layout algorithms
+        run: |
+          set -euo pipefail
+          mkdir -p results/layout
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/test_native_liveness.cpp -o /tmp/v2-test
+          /tmp/v2-test
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/test_native_layout.cpp -o /tmp/layout-test
+          /tmp/layout-test
+          g++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie -no-pie tests/test_native_layout.cpp -o /tmp/layout-san
+          ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 /tmp/layout-san
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror -pthread experiments/benchmark_native_layout.cpp -o /tmp/layout-bench
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror experiments/benchmark_layout_admission.cpp -o /tmp/layout-admission
+      - name: Planning capacity and tight budget comparison
+        run: |
+          set -euo pipefail
+          timeout 120s /tmp/layout-admission | tee results/layout/admission.jsonl
+      - name: Matched FP32 graph replay
+        run: |
+          set -euo pipefail
+          {
+            for work in chain skip mixed; do
+              for mode in v2 v3; do timeout 120s /tmp/layout-bench "$mode" "$work" 1; done
+              for mode in v3 v2; do timeout 120s /tmp/layout-bench "$mode" "$work" 2; done
+            done
+          } | tee results/layout/report.jsonl
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-layout-results
+          path: results/layout/
+          retention-days: 7
