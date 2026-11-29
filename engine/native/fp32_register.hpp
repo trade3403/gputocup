@@ -16,6 +16,10 @@ struct Vec256 {
     static void store(float* p,V v){_mm256_storeu_ps(p,v);}
     static V splat(float x){return _mm256_set1_ps(x);}
     static V add(V a,V b){return _mm256_add_ps(a,b);}
+    static float reduce(V a){
+        auto t=_mm_add_ps(_mm256_castps256_ps128(a),_mm256_extractf128_ps(a,1));
+        t=_mm_hadd_ps(t,t);t=_mm_hadd_ps(t,t);return _mm_cvtss_f32(t);
+    }
     template<bool F> static V madd(V s,V a,V b){
 #if defined(__FMA__)
         if constexpr(F)return _mm256_fmadd_ps(a,b,s);
@@ -32,6 +36,7 @@ struct Vec512 {
     static void store(float* p,V v){_mm512_storeu_ps(p,v);}
     static V splat(float x){return _mm512_set1_ps(x);}
     static V add(V a,V b){return _mm512_add_ps(a,b);}
+    static float reduce(V a){return _mm512_reduce_add_ps(a);}
     template<bool F> static V madd(V s,V a,V b){
         if constexpr(F)return _mm512_fmadd_ps(a,b,s);
         return _mm512_add_ps(s,_mm512_mul_ps(a,b));
@@ -42,11 +47,11 @@ struct Vec512 {
 template<class T,bool F,std::size_t R,std::size_t B>
 inline void register_tile(const float* a,const float* panel,float* c,
                           std::size_t lda,std::size_t ldb,std::size_t ldc,std::size_t nk){
-    typename T::V acc[R][B];
+    alignas(64) typename T::V acc[R][B];
     for(std::size_t i=0;i<R;++i)
         for(std::size_t j=0;j<B;++j)acc[i][j]=T::load(c+i*ldc+j*T::lanes);
     for(std::size_t p=0;p<nk;++p){
-        typename T::V b[B];
+        alignas(64) typename T::V b[B];
         for(std::size_t j=0;j<B;++j)b[j]=T::load(panel+p*ldb+j*T::lanes);
         for(std::size_t i=0;i<R;++i){
             auto x=T::splat(a[i*lda+p]);
@@ -68,10 +73,7 @@ inline float reduced_dot(const float* a,const float* b,std::size_t k){
         s3=T::template madd<true>(s3,T::load(a+p+3*L),T::load(b+p+3*L));
     }
     for(;k-p>=L;p+=L)s0=T::template madd<true>(s0,T::load(a+p),T::load(b+p));
-    float lanes[L];
-    T::store(lanes,T::add(T::add(s0,s1),T::add(s2,s3)));
-    float sum=0;
-    for(float v:lanes)sum+=v;
+    float sum=T::reduce(T::add(T::add(s0,s1),T::add(s2,s3)));
     for(;p<k;++p)sum=std::fma(a[p],b[p],sum);
     return sum;
 }
