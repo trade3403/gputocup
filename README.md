@@ -676,3 +676,7 @@ PR #43 run 46259464582 success artifact 15309755535. 16 total tokens, chunks 1/4
 
 ### Full GPT2 verified; two-process pipeline
 PR #44 run 46259725563 success artifact 15309820898. Two native trials strict decode 23.0312/24.6428 tok/s, OpenBLAS 13.215/14.3705, hybrid 23.4493/23.3038; all 5 greedy tokens matched, peak RSS 495224 KiB. New dev/native-gpt2-pipeline prototype splits 6+6 layers, independent KV cache, client tied embeddings, loopback TCP bounded frames, full logits parity and same runner baseline/per-process RSS. Not real LAN or existing optimized transport integration. CI pending.
+
+
+### Two-process pipeline verified; latency ablation
+PR #45 run 46260194112 success artifact 15310001001. Same runner hybrid single process 39.9077/40.066 tok/s, pipeline 10.0854 tok/s; prefill 69.3057 ms, max error 0.000396729, 5 tokens matched, application wire bytes 39996. RSS KiB baseline/client/server 495260/328472/174228. Loopback only. New dev/native-pipeline-latency compares baseline TCP, NODELAY, NODELAY+coalesced frame in reversed order; remote roundtrip includes compute. Nagle/delayed ACK hypothesis not confirmed yet. CI pending.
