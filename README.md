@@ -631,3 +631,6 @@ V3预打包ragged两轮稳超本轮OpenBLAS约11.6%/7.3%，decode严格预打包
 
 ### #36 阶段5结果
 CI 46257190677 success，50组250计时，严格逐位一致。两轮wide GFLOPS cpp65.91/67.37 asm65.43/65.48 cppf67.86/67.81 asmf68.26/68.60 OpenBLAS88.34/87.74。严格汇编未改善；第一轮asm打包占两个插桩桶合计 decode85.3%、text29.6%、spatial22.9%、wide26.4%、ragged49.4%，尾部打包归入计算桶，非完整wall占比。下一轮优先A面板跨N复用、W面板缓存布局及预算控制，不默认替换C++。ASan不直接覆盖汇编访存；无真实模型验证。
+
+### PR #37 张量阶段6：A面板跨N复用
+Draft [PR #37](https://github.com/trade3403/gputocup/pull/37)，head 0af810ad75ca5e73129212e47a1f36343f34c34e，4文件175行。K/N/M循环，A每K slab打包一次跨N复用，原严格6x16微内核，W仍流式，无完整权重复本。workspace floats=8192+M*min(K,128)，不足回退V3（至少35KiB）。逻辑A打包量由ceil(N/64)*M*K降为M*K，不等于硬件流量；C访问局部性可能退化。160随机形状、标量回退、sanitizer，stream/reuse/budget/OpenBLAS五形状两轮200计时。CI 46257453459 in_progress/pending。未验证真实模型或速度收益。
