@@ -640,3 +640,7 @@ CI 46257453459 success，40组200计时，严格逐位一致。两轮GFLOPS stre
 
 ### PR #38 阶段7：向量转置打包与小M直接点积
 Draft [PR #38](https://github.com/trade3403/gputocup/pull/38)，head 4a1fe923c37bc0c282b4c3aaed8fa4f4878a1139，4文件199行。实际复读OpenBLAS generic gemm_tcopy_16.c blob14252599a2ff36dd102b7a89227d03f105b9e6af 41–110，连续加载及展开；不假定发行版实际使用此实现。自主AVX2 8x8转置，连续读取W并shuffle/permute写入原16通道布局，尾部标量，复用V6工作区及预算回退，无全权重复本。small模式四个独立输出点积，保持K顺序，不要求编译器一定向量化，零显式scratch。160随机矩阵及打包逐位对照、标量及sanitizer；五形状两轮stream/reuse/transpose/small/OpenBLAS 250计时。CI 46257750376 in_progress。尚无性能结论或真实模型验证。
+
+
+### V7 CI verified (2026-11-29)
+PR #38, run 46257750376, job 141330170229: success; native/scalar/sanitizer and matched single-thread AVX2 benchmark passed. 50 JSONL summaries, 40 native rows bit-exact sequential FP32. Two-trial GFLOPS (V6 / V7 transpose / OpenBLAS): decode 5.13 / 13.56 / 37.48; text 81.38 / 93.09 / 92.76; spatial 74.99 / 95.76 / 102.98; wide 88.46 / 96.72 / 100.46; ragged 45.81 / 67.58 / 60.53. Spatial V6 varied 58.88–91.10, so avoid attributing the entire mean gap to algorithm changes. V7 ragged beats OpenBLAS in both trials; retain transpose as experimental candidate, not production. Small zero-scratch path slower than transpose. No full packed weight copy. Next V8: investigate strict decode and isolated packing costs before choosing kernel changes. Wan run 46236786388: 17-frame job succeeded, 81-frame job still running at query time. No real-model speedup claim.
