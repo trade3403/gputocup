@@ -8,7 +8,9 @@ from transformers import CLIPTokenizer, CLIPTextModel, CLIPTextModelWithProjecti
 from PIL import Image
 MODEL="stabilityai/stable-diffusion-xl-base-1.0"
 PROMPT="A mountain lake at sunrise, detailed natural landscape"
-STEPS=30
+STEPS=int(os.environ.get("SDXL_STEPS","1"))
+SIZE=int(os.environ.get("SDXL_SIZE","256"))
+FULL=os.environ.get("SDXL_FULL","0")=="1"
 def rss():
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 @torch.inference_mode()
@@ -45,8 +47,8 @@ def main():
         import datetime
         dist.init_process_group("gloo",timeout=datetime.timedelta(minutes=30))
         dist.broadcast(ctx,0);dist.broadcast(pooled,0)
-    latents=torch.randn((1,4,128,128),generator=torch.Generator().manual_seed(42))*scheduler.init_noise_sigma
-    ids=torch.tensor([[1024,1024,0,0,1024,1024]],dtype=torch.float32)
+    latents=torch.randn((1,4,SIZE//8,SIZE//8),generator=torch.Generator().manual_seed(42))*scheduler.init_noise_sigma
+    ids=torch.tensor([[SIZE,SIZE,0,0,SIZE,SIZE]],dtype=torch.float32)
     def predict(x,t,j):
         return net(x,t,encoder_hidden_states=ctx[j:j+1],added_cond_kwargs={"text_embeds":pooled[j:j+1],"time_ids":ids}).sample
     if world==2: dist.barrier()
@@ -78,15 +80,17 @@ def main():
         import numpy as np
         np.save(out/"latents.npy",latents.numpy())
         np.save(out/"trace.npy",torch.stack(trace).numpy())
-        vae=AutoencoderKL.from_pretrained(MODEL,subfolder="vae",**opts).eval()
-        vae.enable_tiling()
-        ts=time.monotonic()
-        decoded=vae.decode(latents/vae.config.scaling_factor).sample
-        assert torch.isfinite(decoded).all()
-        pixels=((decoded[0].permute(1,2,0)/2+.5).clamp(0,1)*255).round().to(torch.uint8).numpy()
-        assert pixels.shape==(1024,1024,3)
-        Image.fromarray(pixels).save(out/"sdxl-1024.png")
-        decode=time.monotonic()-ts
+        if FULL:
+            vae=AutoencoderKL.from_pretrained(MODEL,subfolder="vae",**opts).eval()
+            vae.enable_tiling()
+            ts=time.monotonic()
+            decoded=vae.decode(latents/vae.config.scaling_factor).sample
+            assert torch.isfinite(decoded).all()
+            pixels=((decoded[0].permute(1,2,0)/2+.5).clamp(0,1)*255).round().to(torch.uint8).numpy()
+            assert pixels.shape==(SIZE,SIZE,3)
+            Image.fromarray(pixels).save(out/"sdxl-1024.png")
+            decode=time.monotonic()-ts
+        else: decode=0
     else: decode=0
     report=dict(rank=rank,world=world,load_seconds=load,denoise_seconds=denoise,decode_seconds=decode,peak_rss_kib=rss(),steps=records)
     (out/"report.json").write_text(json.dumps(report,indent=2))
