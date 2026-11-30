@@ -39,6 +39,11 @@ jobs:
         run: |
           & .\dist\GPUtoCPU.exe --auth-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate challenge proof
+        shell: pwsh
+        run: |
+          & .\dist\GPUtoCPU.exe --challenge-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate local registration
         shell: pwsh
         run: |
