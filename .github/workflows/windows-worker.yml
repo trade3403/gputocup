@@ -227,3 +227,35 @@ jobs:
             Remove-Item Env:GPUCPU_TEST_KEY -ErrorAction SilentlyContinue
             & $ts logout
           }
+
+  qwen-native:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Export original FP32 model and reference
+        shell: pwsh
+        run: |
+          python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m pip install transformers==4.51.3
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python experiments/export_qwen_native.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile native Qwen inference
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /DGPUCPU_NATIVE_ONLY experiments\replay_qwen_native.cpp /Fe:QwenNative.exe
+      - name: Verify native FP32 logits and five tokens
+        shell: pwsh
+        run: |
+          & .\QwenNative.exe native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
