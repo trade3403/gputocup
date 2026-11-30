@@ -1,0 +1,44 @@
+#include <cblas.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <vector>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+using Clock=std::chrono::steady_clock;
+double elapsed(Clock::time_point t){return std::chrono::duration<double>(Clock::now()-t).count();}
+void transfer(int fd,void* ptr,size_t n,bool send_data){
+ auto p=static_cast<char*>(ptr);
+ while(n){ssize_t k=send_data?send(fd,p,n,MSG_NOSIGNAL):recv(fd,p,n,0);if(k<=0)throw std::runtime_error("TCP transfer failed");p+=k;n-=k;}
+}
+int main(int argc,char**argv){
+ if(argc!=4)return 2;
+ int rank=std::stoi(argv[1]),n=std::stoi(argv[2]);if(n<2||n>4096||n%2||rank<0||rank>1)return 2;
+ sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28821);
+ if(inet_pton(AF_INET,argv[3],&addr.sin_addr)!=1)return 2;
+ std::vector<float>a(size_t(n)*n),b(a.size()),c(a.size()),ref(a.size());
+ for(size_t i=0;i<a.size();++i){a[i]=float(int(i%127)-63)/128;b[i]=float(int(i%113)-56)/128;}
+ int fd=-1,listener=-1;
+ if(rank==0){listener=socket(AF_INET,SOCK_STREAM,0);int yes=1;setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof(yes));if(bind(listener,(sockaddr*)&addr,sizeof(addr))||listen(listener,1))return 3;fd=accept(listener,nullptr,nullptr);}
+ else {for(int i=0;i<120;++i){fd=socket(AF_INET,SOCK_STREAM,0);if(connect(fd,(sockaddr*)&addr,sizeof(addr))==0)break;close(fd);fd=-1;std::this_thread::sleep_for(std::chrono::seconds(1));}}
+ if(fd<0)return 3;
+ auto gemm=[&](int rows,const float* x,float* y){cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasNoTrans,rows,n,n,1,x,n,b.data(),n,0,y,n);};
+ // Warm up both nodes with identical local work.
+ size_t half=a.size()/2;gemm(n/2,a.data()+rank*half,c.data()+rank*half);
+ double baseline=0;
+ if(rank==0){auto t=Clock::now();for(int i=0;i<3;++i)gemm(n,a.data(),ref.data());baseline=elapsed(t)/3;}
+ double total=0,compute=0;
+ for(int i=0;i<3;++i){char token=1;if(rank==0)transfer(fd,&token,1,true);else transfer(fd,&token,1,false);
+ auto t=Clock::now();gemm(n/2,a.data()+rank*half,c.data()+rank*half);compute+=elapsed(t);
+ if(rank==0)transfer(fd,c.data()+half,half*sizeof(float),false);else transfer(fd,c.data()+half,half*sizeof(float),true);
+ total+=elapsed(t);}
+ std::cout<<"rank="<<rank<<" compute_seconds="<<compute/3<<" round_seconds="<<total/3<<"\n";
+ if(rank==0){double maxerr=0;for(size_t i=0;i<c.size();++i){if(!std::isfinite(c[i])||!std::isfinite(ref[i]))return 4;maxerr=std::max(maxerr,double(std::abs(c[i]-ref[i])));if(std::abs(c[i]-ref[i])>1e-4+1e-4*std::abs(ref[i]))return 4;}
+ std::cout<<"baseline_seconds="<<baseline<<" distributed_seconds="<<total/3<<" speedup="<<baseline/(total/3)<<" max_abs="<<maxerr<<" result_bytes="<<half*sizeof(float)<<" PASS\n";}
+ close(fd);if(listener>=0)close(listener);
+}
