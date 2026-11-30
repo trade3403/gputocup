@@ -16,5 +16,7 @@ int main(){
  for(auto bad:{"8 100 101","8 100 50 extra","-8 100 50","8  100 50","4294967297 100 50","8 18446744073709551616 50"})if(accept_verified_inventory(adapter,"enrolled-win","windows",bad,t))return 10;
  if(accept_verified_inventory(adapter,"","windows","8 100 50",t))return 11;
  if(adapter.totals(t).total!=17179869184ULL)return 12;
+ auto views=r.snapshot(t+seconds(18));if(views.size()!=2||views[0].online||views[1].online||views[0].age_seconds!=15)return 13;
+ r.expire(t+hours(2));if(!r.snapshot(t+hours(2)).empty())return 14;
  std::cout<<"registry tests passed\n";
 }
