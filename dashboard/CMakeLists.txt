@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(cluster_dashboard LANGUAGES CXX)
+add_executable(cluster-dashboard server.cpp)
+target_compile_features(cluster-dashboard PRIVATE cxx_std_17)
+target_compile_options(cluster-dashboard PRIVATE -Wall -Wextra -Wpedantic)
+enable_testing()
+add_test(NAME http_smoke COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/smoke.sh $<TARGET_FILE:cluster-dashboard> ${CMAKE_CURRENT_SOURCE_DIR}/index.html)
+set_tests_properties(http_smoke PROPERTIES TIMEOUT 15)
