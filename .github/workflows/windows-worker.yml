@@ -44,6 +44,35 @@ jobs:
         run: |
           & .\dist\GPUtoCPU.exe --challenge-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Validate mutual TCP authentication
+        shell: pwsh
+        run: |
+          $env:GPUCPU_TEST_KEY = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,28833)
+          $listener.Start()
+          try {
+            $p = Start-Process -FilePath .\dist\GPUtoCPU.exe -ArgumentList '--mutual-test' -PassThru -NoNewWindow
+            $pending = $listener.AcceptTcpClientAsync()
+            if (-not $pending.Wait(5000)) { throw 'Authentication timeout' }
+            $client = $pending.Result
+            $client.ReceiveTimeout = 5000
+            $stream = $client.GetStream()
+            $a = [byte[]]::new(32)
+            $stream.ReadExactly($a,0,32)
+            $b = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+            $mac = [Security.Cryptography.HMACSHA256]::new([Text.Encoding]::ASCII.GetBytes($env:GPUCPU_TEST_KEY))
+            $server = $mac.ComputeHash([byte[]]([Text.Encoding]::ASCII.GetBytes('GPUCPU/1 server ') + $a + $b))
+            $stream.Write($b,0,32)
+            $stream.Write($server,0,32)
+            $proof = [byte[]]::new(32)
+            $stream.ReadExactly($proof,0,32)
+            $expected = $mac.ComputeHash([byte[]]([Text.Encoding]::ASCII.GetBytes('GPUCPU/1 worker ') + $a + $b))
+            if ([Convert]::ToHexString($proof) -cne [Convert]::ToHexString($expected)) { throw 'Invalid worker proof' }
+            $stream.WriteByte(1)
+            $client.Dispose()
+            if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Authentication worker timeout' }
+            if ($p.ExitCode -ne 0) { throw 'Mutual authentication failed' }
+          } finally { $listener.Stop(); Remove-Item Env:GPUCPU_TEST_KEY }
       - name: Validate local registration
         shell: pwsh
         run: |
