@@ -1,0 +1,1 @@
+M1 partial: native loopback HTTP, read-only API and static UI smoke tests. CI pending. No cluster integration or WebSocket yet. Previous CI 46439033714 failed because dashboard directory was absent. Next: controller adapter, WebSocket and browser tests. No physical validation.
