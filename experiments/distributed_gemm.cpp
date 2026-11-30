@@ -43,5 +43,23 @@ int main(int argc,char**argv){
  std::cout<<"rank="<<rank<<" compute_seconds="<<compute/3<<" round_seconds="<<total/3<<"\n";
  if(rank==0){double maxerr=0;for(size_t i=0;i<c.size();++i){if(!std::isfinite(c[i])||!std::isfinite(ref[i]))return 4;maxerr=std::max(maxerr,double(std::abs(c[i]-ref[i])));if(std::abs(c[i]-ref[i])>1e-4+1e-4*std::abs(ref[i]))return 4;}
  std::cout<<"baseline_seconds="<<baseline<<" distributed_seconds="<<total/3<<" speedup="<<baseline/(total/3)<<" max_abs="<<maxerr<<" result_bytes="<<half*sizeof(float)<<" PASS\n";}
+ // A genuine dependent chain: row partition stays valid across right multiplications.
+ std::vector<float> x(a.size()),y(a.size()),u(a.size()),v(a.size());
+ for(float &z:b)z/=n;
+ constexpr int layers=16;
+ double serial=0,parallel=0,gather=0;
+ for(int trial=0;trial<3;++trial){
+ if(rank==0){u=a;auto t=Clock::now();for(int k=0;k<layers;++k){gemm(n,u.data(),v.data());u.swap(v);}serial+=elapsed(t);}
+ std::copy_n(a.data()+rank*half,half,x.data());
+ char token=1;auto t=Clock::now();
+ if(rank==0)transfer(fd,&token,1,true);else transfer(fd,&token,1,false);
+ for(int k=0;k<layers;++k){gemm(n/2,x.data(),y.data());x.swap(y);}
+ if(rank==0)transfer(fd,&token,1,false);else transfer(fd,&token,1,true);
+ parallel+=elapsed(t);auto g=Clock::now();
+ if(rank==0){transfer(fd,x.data()+half,half*sizeof(float),false);for(size_t i=0;i<x.size();++i)if(!std::isfinite(x[i])||std::abs(x[i]-u[i])>1e-5+1e-4*std::abs(u[i]))return 5;}
+ else transfer(fd,x.data(),half*sizeof(float),true);
+ gather+=elapsed(g);
+ }
+ if(rank==0)std::cout<<"chain_layers="<<layers<<" serial_seconds="<<serial/3<<" resident_seconds="<<parallel/3<<" gather_seconds="<<gather/3<<" resident_speedup="<<serial/parallel<<" end_to_end_speedup="<<serial/(parallel+gather)<<" PASS\n";
  close(fd);if(listener>=0)close(listener);
 }
