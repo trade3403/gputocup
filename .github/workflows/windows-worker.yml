@@ -434,3 +434,20 @@ jobs:
                   prev=end
               print('caps=',caps,'ends=',ends)
           PY
+          python - <<'PY'
+          import subprocess
+          exe='/tmp/mixed'
+          for caps in [(4,8),(4,8,16,32),(5,9),(8,)]:
+              values=[str(x*(1<<30)-123456) for x in caps]
+              ends=list(map(int,subprocess.check_output([exe,'plan-bytes',*values]).split()))
+              assert len(ends)==len(caps) and ends[-1]==24
+              prev=0
+              for i,(value,end) in enumerate(zip(values,ends)):
+                  layer=4*(2*896*896+2*2*64*896+3*896*4864+4*896+2*2*64)+2*2*64*64*4
+                  fixed=(151936*896*4 if i==0 else 0)+(256<<20)
+                  assert end>prev and fixed+(end-prev)*layer<=int(value)//4*3
+                  prev=end
+              print('available bytes=',values,'ends=',ends)
+          for args in [('0',),('-1',),('123junk',),('1048576',)]:
+              assert subprocess.run([exe,'plan-bytes',*args]).returncode!=0
+          PY
