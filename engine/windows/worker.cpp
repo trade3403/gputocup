@@ -1,10 +1,25 @@
 #define WIN32_LEAN_AND_MEAN
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
+#pragma comment(lib,"ws2_32.lib")
 #include <iostream>
 #include <string>
 #include <vector>
 #include <cmath>
 #include <cstdint>
+int register_local(const std::string& msg){
+ WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 4;
+ SOCKET fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+ sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(28831);a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+ DWORD timeout=5000;setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
+ int rc=5;
+ if(fd!=INVALID_SOCKET&&connect(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a))==0){
+ size_t off=0;while(off<msg.size()){int n=send(fd,msg.data()+off,int(msg.size()-off),0);if(n<=0)break;off+=n;}
+ if(off==msg.size()){std::string reply;char c;while(reply.size()<64&&recv(fd,&c,1,0)==1){reply+=c;if(c=='\n')break;}if(reply=="REGISTERED\n"){std::cout<<"REGISTER_PASS\n";rc=0;}}
+ }
+ if(fd!=INVALID_SOCKET)closesocket(fd);WSACleanup();return rc;
+}
 int main(int argc,char**argv){
  MEMORYSTATUSEX m{};m.dwLength=sizeof(m);if(!GlobalMemoryStatusEx(&m))return 1;
  SYSTEM_INFO s{};GetNativeSystemInfo(&s);
@@ -14,6 +29,7 @@ int main(int argc,char**argv){
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
+ if(argc==2&&std::string(argv[1])=="--register-test")return register_local("GPUCPU/1 "+std::to_string(s.dwNumberOfProcessors)+" "+std::to_string(m.ullTotalPhys)+" "+std::to_string(m.ullAvailPhys)+"\n");
  if(argc==2&&std::string(argv[1])=="--self-test"){
  constexpr int n=64;std::vector<float>a(n*n,1),b(n*n,2),c(n*n,0);
  for(int i=0;i<n;++i)for(int k=0;k<n;++k)for(int j=0;j<n;++j)c[i*n+j]+=a[i*n+k]*b[k*n+j];
