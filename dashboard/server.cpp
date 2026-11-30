@@ -8,6 +8,15 @@
 #include <fstream>
 #include <sstream>
 #include <iostream>
+#include <sys/sysinfo.h>
+static std::string local_resources(){
+ struct sysinfo info{}; long cores=sysconf(_SC_NPROCESSORS_ONLN);
+ if(sysinfo(&info)!=0||cores<1)return R"({"source":"linux_local","cpu_threads":null,"memory_total_bytes":null,"memory_available_bytes":null})";
+ std::ifstream mem("/proc/meminfo");std::string line;unsigned long long available=0;bool found=false;
+ while(std::getline(mem,line)){if(line.rfind("MemAvailable:",0)==0){std::istringstream row(line.substr(13));unsigned long long kb;std::string unit;if(row>>kb>>unit && unit=="kB"){available=kb*1024ULL;found=true;}break;}}
+ auto total=static_cast<unsigned long long>(info.totalram)*info.mem_unit;
+ return "{\"source\":\"linux_local\",\"cpu_threads\":"+std::to_string(cores)+",\"memory_total_bytes\":"+std::to_string(total)+",\"memory_available_bytes\":"+(found&&available<=total?std::to_string(available):"null")+"}";
+}
 int main(int argc,char**argv){
  if(argc!=3){std::cerr<<"usage: dashboard PORT HTML\n";return 2;}
  char* end=nullptr; long port=strtol(argv[1],&end,10);
@@ -27,6 +36,7 @@ int main(int argc,char**argv){
  if(req.find("\r\n\r\n")==std::string::npos||req.size()>8192){status="400 Bad Request";body="{}";}
  else if(req.rfind("GET /api/health HTTP/",0)==0)body=R"({"status":"ok","cluster_connected":false})";
  else if(req.rfind("GET /api/overview HTTP/",0)==0)body=R"({"source":"unconnected","nodes":null,"model":null,"tokens_per_second":null})";
+ else if(req.rfind("GET /api/local-resources HTTP/",0)==0)body=local_resources();
  else if(req.rfind("GET / HTTP/",0)==0){type="text/html; charset=utf-8";body=page.str();}
  else {status="404 Not Found";body="{}";}
  std::string out="HTTP/1.1 "+status+"\r\nContent-Type: "+type+"\r\nContent-Length: "+std::to_string(body.size())+"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n"+body;
