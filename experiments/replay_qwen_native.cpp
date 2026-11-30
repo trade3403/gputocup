@@ -1,3 +1,4 @@
+#include <string>
 #ifdef GPUCPU_NATIVE_ONLY
 #include "../engine/native/fp32_fused_decode.hpp"
 namespace cpu_native {
