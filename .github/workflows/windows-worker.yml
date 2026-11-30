@@ -434,6 +434,25 @@ jobs:
                   prev=end
               print('caps=',caps,'ends=',ends)
           PY
+          cat > /tmp/registered_plan_test.cpp <<'CPP'
+          #include "engine/windows/registered_plan.hpp"
+          #include <cassert>
+          #include <iostream>
+          int main(){
+            using namespace cpu_native;
+            auto a=parse_registered_inventory("linux","8 8589934592 4294967296");
+            auto b=parse_registered_inventory("windows","4 4294967296 2147483648");
+            NodeProfile p{};p.fixed=256ULL<<20;p.layer_bytes.assign(24,64ULL<<20);p.layer_ms.assign(24,1);
+            auto out=plan_registered({a,b},{p,p},{0.5});
+            assert(out.size()==2 && out[0].id=="linux" && out[0].rank==0 && out[0].begin==0);
+            assert(out[1].id=="windows" && out[1].rank==1 && out[1].begin==out[0].end && out[1].end==24);
+            bool rejected=false;try{plan_registered({a,a},{p,p},{0.5});}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
+            rejected=false;try{parse_registered_inventory("bad","4 100 101");}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
+            std::cout<<"REGISTERED_PLAN_PASS"<<std::endl;
+          }
+          CPP
+          g++ -std=c++17 -O2 -I. /tmp/registered_plan_test.cpp -o /tmp/registered_plan_test
+          /tmp/registered_plan_test
           python - <<'PY'
           import subprocess
           exe='/tmp/mixed'
