@@ -1,0 +1,1 @@
+Native C++17 Linux HTTP process bound to loopback until authentication is implemented. Static HTML served locally. Controller adapter must reuse existing discovery, authentication, planner and FP32 engine; no duplicate compute engine. WebSocket and real controller integration pending.
