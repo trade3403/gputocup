@@ -1,4 +1,13 @@
+#ifdef GPUCPU_NATIVE_ONLY
+#include "../engine/native/fp32_fused_decode.hpp"
+namespace cpu_native {
+enum class Backend { strict, openblas };
+inline void configure_blas_threads(int) {}
+inline void backend_matmul(MatmulShape s,const float* a,const float* w,float* c,Backend){strict_decode_fused(s,a,w,c);}
+}
+#else
 #include "../engine/native/fp32_backend.hpp"
+#endif
 #include <fstream>
 #include <iostream>
 #include <chrono>
