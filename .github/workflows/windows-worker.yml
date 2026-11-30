@@ -288,3 +288,84 @@ jobs:
           $scores.GetEnumerator() | Sort-Object Value -Descending | Format-Table
           $winner = $scores.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1
           Write-Host "W4.2 winner=$($winner.Key) median_tokens_per_second=$($winner.Value)"
+
+  mixed-linux:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.51.3
+          python experiments/export_qwen_native.py
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math engine/windows/qwen_mixed.cpp -o /tmp/mixed
+      - uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: mixed-linux-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Execute Linux model layers
+        run: |
+          export GPUCPU_NODE_1="$(tailscale ip -4)"
+          export GPUCPU_AUTHENTICATED_VPN=1 PIPELINE_MODE=fused
+          for i in $(seq 1 120); do
+            peer=$(tailscale status --json | jq -r '.Peer[] | select(.HostName=="mixed-win-${{ github.run_id }}-${{ github.run_attempt }}") | .TailscaleIPs[] | select(contains(":")|not)' | head -1)
+            if [ -n "$peer" ]; then break; fi
+            sleep 3
+          done
+          test -n "$peer"
+          export GPUCPU_NODE_0="$peer"
+          timeout 240 /tmp/mixed 1 12
+  mixed-windows:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - shell: pwsh
+        run: |
+          pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pip install transformers==4.51.3
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python experiments/export_qwen_native.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 engine\windows\qwen_mixed.cpp /Fe:Mixed.exe
+      - shell: pwsh
+        run: |
+          choco install tailscale -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Execute Windows layers and verify final logits
+        shell: pwsh
+        env:
+          TS_KEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          $ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
+          try {
+            & $ts up --auth-key=$env:TS_KEY --hostname=mixed-win-${{ github.run_id }}-${{ github.run_attempt }}
+            if ($LASTEXITCODE) { throw 'VPN login failed' }
+            $env:GPUCPU_NODE_0 = (& $ts ip -4).Trim()
+            $env:GPUCPU_AUTHENTICATED_VPN = '1'
+            $env:PIPELINE_MODE = 'fused'
+            for ($i=0; $i -lt 120; $i++) {
+              $status = & $ts status --json | ConvertFrom-Json
+              $peer = $status.Peer.PSObject.Properties.Value | Where-Object { $_.HostName -eq 'mixed-linux-${{ github.run_id }}-${{ github.run_attempt }}' } | Select-Object -First 1
+              if ($peer) { break }
+              Start-Sleep -Seconds 3
+            }
+            if (-not $peer) { throw 'Linux peer missing' }
+            $env:GPUCPU_NODE_1 = $peer.TailscaleIPs | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
+            Start-Sleep -Seconds 20
+            & .\Mixed.exe 0 12
+            if ($LASTEXITCODE) { throw 'Mixed inference failed' }
+          } finally { & $ts logout }
