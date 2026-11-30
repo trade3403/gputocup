@@ -25,7 +25,7 @@ int register_local(const std::string& msg){
  }
  if(fd!=INVALID_SOCKET)closesocket(fd);WSACleanup();return rc;
 }
-int discover(bool local){
+int discover(bool local,std::string* candidate=nullptr){
  WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 6;
  SOCKET fd=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);
  if(fd==INVALID_SOCKET){WSACleanup();return 6;}
@@ -41,6 +41,7 @@ int discover(bool local){
  int n=recvfrom(fd,buf,sizeof(buf),0,reinterpret_cast<sockaddr*>(&peer),&len);
  if(n>0&&std::string(buf,n)=="GPUCPU_OFFER/1"&&peer.sin_port==htons(28832)){
  char ip[INET_ADDRSTRLEN]{};if(inet_ntop(AF_INET,&peer.sin_addr,ip,sizeof(ip))){
+ if(candidate)*candidate=ip;
  std::cout<<"DISCOVERY_PASS candidate="<<ip<<" (unverified)\n";rc=0;}
  }
  }
@@ -153,6 +154,9 @@ int main(int argc,char**argv){
  for(float x:c)if(x!=128)return 3;
  std::cout<<"SELF_TEST_PASS\n";return 0;
  }
- std::cout<<"Local prototype only. Cluster registration is not implemented.\nPress Enter to exit.\n";
- std::cin.get();return 0;
+ if(argc==1||(argc==2&&std::string(argv[1])=="--join-once")){
+ bool once=argc==2;char key[65]{};if(GetEnvironmentVariableA("GPUCPU_TEST_KEY",key,sizeof(key))!=64){std::cout<<"Enter cluster enrollment key (64 characters): "<<std::flush;std::string input;std::getline(std::cin,input);if(input.size()!=64)return 13;SetEnvironmentVariableA("GPUCPU_TEST_KEY",input.c_str());SecureZeroMemory(input.data(),input.size());}SecureZeroMemory(key,sizeof(key));
+ do{std::string peer;int rc=discover(once,&peer);if(!rc)rc=authenticated_local(peer.c_str(),true,true);if(!rc)std::cout<<"AUTO_JOIN_TASK_PASS\n";else std::cout<<"Join failed; retrying when enabled. code="<<rc<<"\n";if(once)return rc;Sleep(3000);}while(true);
+ }
+ return 2;
 }
