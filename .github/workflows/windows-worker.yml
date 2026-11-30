@@ -379,7 +379,7 @@ jobs:
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 engine\windows\qwen_mixed.cpp /Fe:Mixed.exe
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 /DGPUCPU_EMBED_MIXED engine\windows\worker.cpp engine\windows\qwen_mixed.cpp /Fe:GPUtoCPU.exe
       - shell: pwsh
         run: |
           choco install tailscale -y --no-progress
@@ -405,10 +405,10 @@ jobs:
             if (-not $peer) { throw 'Linux peer missing' }
             $env:GPUCPU_NODE_1 = $peer.TailscaleIPs | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
             Start-Sleep -Seconds 20
-            $ends = ((& .\Mixed.exe plan 4 8) -join ' ').Trim() -split '\s+'
+            $ends = ((& .\GPUtoCPU.exe --model plan 4 8) -join ' ').Trim() -split '\s+'
             if ($LASTEXITCODE -or $ends.Count -ne 2) { throw 'Planning failed' }
             Write-Host "planned ends=$ends"
-            & .\Mixed.exe 0 @ends
+            & .\GPUtoCPU.exe --model 0 @ends
             if ($LASTEXITCODE) { throw 'Mixed inference failed' }
           } finally { & $ts logout }
 
