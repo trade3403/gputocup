@@ -252,15 +252,22 @@ jobs:
       - name: Install OpenBLAS static benchmark dependency
         shell: pwsh
         run: |
-          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openblas:x64-windows-static
+          $root = Join-Path $env:RUNNER_TEMP 'gpucpu-blas'
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openblas:x64-windows-static --classic "--x-install-root=$root"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $prefix = Join-Path $root 'x64-windows-static'
+          $header = Get-ChildItem "$prefix\include" -Recurse -Filter cblas.h | Select-Object -First 1
+          $lib = Get-ChildItem "$prefix\lib" -Filter '*openblas*.lib' | Select-Object -First 1
+          if (-not $header -or -not $lib) { throw 'OpenBLAS headers or static library missing' }
+          "GPUCPU_BLAS_INCLUDE=$($header.DirectoryName)" >> $env:GITHUB_ENV
+          "GPUCPU_BLAS_LIB=$($lib.FullName)" >> $env:GITHUB_ENV
+          Write-Host "OpenBLAS header=$($header.FullName) library=$($lib.FullName)"
       - name: Compile FP32 backend comparison
         shell: cmd
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          set "BLAS=%VCPKG_INSTALLATION_ROOT%\installed\x64-windows-static"
-          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 /I"%BLAS%\include" engine\windows\qwen_cached.cpp /Fe:QwenCompare.exe /link /LIBPATH:"%BLAS%\lib" openblas.lib
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 /I"%GPUCPU_BLAS_INCLUDE%" engine\windows\qwen_cached.cpp /Fe:QwenCompare.exe /link "%GPUCPU_BLAS_LIB%"
           if errorlevel 1 exit /b 1
       - name: Compare FP32 backends on same runner
         shell: pwsh
