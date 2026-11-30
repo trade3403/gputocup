@@ -6,3 +6,7 @@ target_compile_options(cluster-dashboard PRIVATE -Wall -Wextra -Wpedantic)
 enable_testing()
 add_test(NAME http_smoke COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/smoke.sh $<TARGET_FILE:cluster-dashboard> ${CMAKE_CURRENT_SOURCE_DIR}/index.html)
 set_tests_properties(http_smoke PROPERTIES TIMEOUT 15)
+
+add_executable(registry-test registry_test.cpp)
+target_compile_features(registry-test PRIVATE cxx_std_17)
+add_test(NAME registry COMMAND registry-test)
