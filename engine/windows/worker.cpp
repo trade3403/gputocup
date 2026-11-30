@@ -1,4 +1,5 @@
 #define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -11,6 +12,7 @@
 #include <vector>
 #include <cmath>
 #include <cstdint>
+#include "../native/fp32_fused_decode.hpp"
 int register_local(const std::string& msg){
  WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 4;
  SOCKET fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
@@ -93,7 +95,9 @@ int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task
  unsigned int seed=0;for(int i=8;i<12;++i)seed=(seed<<8)|static_cast<unsigned char>(request[i]);
  constexpr int n=64;std::vector<float>x(n*n),y(n*n),z(n*n,0);
  for(int i=0;i<n*n;++i){x[i]=float((seed+unsigned(i))%17);y[i]=float((seed+unsigned(i)*3u)%13);}
- for(int i=0;i<n;++i)for(int k=0;k<n;++k)for(int j=0;j<n;++j)z[i*n+j]+=x[i*n+k]*y[k*n+j];
+ std::vector<float> wt(n*n);
+ for(int k=0;k<n;++k)for(int j=0;j<n;++j)wt[j*n+k]=y[k*n+j];
+ cpu_native::strict_decode_fused({n,n,n},x.data(),wt.data(),z.data());
  std::string result;result.reserve(n*n*4);
  for(float v:z){auto u=static_cast<uint32_t>(v);for(int shift=24;shift>=0;shift-=8)result.push_back(static_cast<char>((u>>shift)&255));}
  if(hmac(key,"GPUCPU/1 result "+a+b+request+result,result_mac)&&transfer(fd,result.data(),int(result.size()),true)&&transfer(fd,reinterpret_cast<char*>(result_mac.data()),32,true)&&transfer(fd,reinterpret_cast<char*>(mac.data()),32,false)&&hmac(key,"GPUCPU/1 accepted "+a+b+request+result,expected)&&equal_mac(mac,expected)){std::cout<<"REMOTE_GEMM_PASS\n";rc=0;}
@@ -170,7 +174,7 @@ int main(int argc,char**argv){
  if(argc==2&&std::string(argv[1])=="--register-test")return register_local("GPUCPU/1 "+std::to_string(s.dwNumberOfProcessors)+" "+std::to_string(m.ullTotalPhys)+" "+std::to_string(m.ullAvailPhys)+"\n");
  if(argc==2&&std::string(argv[1])=="--self-test"){
  constexpr int n=64;std::vector<float>a(n*n,1),b(n*n,2),c(n*n,0);
- for(int i=0;i<n;++i)for(int k=0;k<n;++k)for(int j=0;j<n;++j)c[i*n+j]+=a[i*n+k]*b[k*n+j];
+ cpu_native::strict_decode_fused({n,n,n},a.data(),b.data(),c.data());
  for(float x:c)if(x!=128)return 3;
  std::cout<<"SELF_TEST_PASS\n";return 0;
  }
