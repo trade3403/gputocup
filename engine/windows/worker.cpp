@@ -20,6 +20,27 @@ int register_local(const std::string& msg){
  }
  if(fd!=INVALID_SOCKET)closesocket(fd);WSACleanup();return rc;
 }
+int discover(bool local){
+ WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 6;
+ SOCKET fd=socket(AF_INET,SOCK_DGRAM,IPPROTO_UDP);
+ if(fd==INVALID_SOCKET){WSACleanup();return 6;}
+ BOOL yes=TRUE;DWORD timeout=3000;
+ setsockopt(fd,SOL_SOCKET,SO_BROADCAST,reinterpret_cast<const char*>(&yes),sizeof(yes));
+ setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
+ sockaddr_in dst{};dst.sin_family=AF_INET;dst.sin_port=htons(28832);
+ dst.sin_addr.s_addr=htonl(local?INADDR_LOOPBACK:INADDR_BROADCAST);
+ const std::string query="GPUCPU_DISCOVER/1";
+ int rc=7;
+ if(sendto(fd,query.data(),int(query.size()),0,reinterpret_cast<sockaddr*>(&dst),sizeof(dst))==int(query.size())){
+ char buf[128]{};sockaddr_in peer{};int len=sizeof(peer);
+ int n=recvfrom(fd,buf,sizeof(buf),0,reinterpret_cast<sockaddr*>(&peer),&len);
+ if(n>0&&std::string(buf,n)=="GPUCPU_OFFER/1"&&peer.sin_port==htons(28832)){
+ char ip[INET_ADDRSTRLEN]{};if(inet_ntop(AF_INET,&peer.sin_addr,ip,sizeof(ip))){
+ std::cout<<"DISCOVERY_PASS candidate="<<ip<<" (unverified)\n";rc=0;}
+ }
+ }
+ closesocket(fd);WSACleanup();return rc;
+}
 int main(int argc,char**argv){
  MEMORYSTATUSEX m{};m.dwLength=sizeof(m);if(!GlobalMemoryStatusEx(&m))return 1;
  SYSTEM_INFO s{};GetNativeSystemInfo(&s);
@@ -29,6 +50,8 @@ int main(int argc,char**argv){
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
+ if(argc==2&&std::string(argv[1])=="--discover-test")return discover(true);
+ if(argc==2&&std::string(argv[1])=="--discover")return discover(false);
  if(argc==2&&std::string(argv[1])=="--register-test")return register_local("GPUCPU/1 "+std::to_string(s.dwNumberOfProcessors)+" "+std::to_string(m.ullTotalPhys)+" "+std::to_string(m.ullAvailPhys)+"\n");
  if(argc==2&&std::string(argv[1])=="--self-test"){
  constexpr int n=64;std::vector<float>a(n*n,1),b(n*n,2),c(n*n,0);
