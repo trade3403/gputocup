@@ -85,7 +85,11 @@ jobs:
           try {
             for ($i=0; $i -lt 100; $i++) {
               if ($p.HasExited) { Get-Content "$env:RUNNER_TEMP\auth-err.txt"; throw 'Reference exited before ready' }
-              if (Select-String -Path "$env:RUNNER_TEMP\auth-out.txt" -Pattern '^READY            & .\dist\GPUtoCPU.exe --mutual-test
+              if (Select-String -Path "$env:RUNNER_TEMP\auth-out.txt" -Pattern '^READY$' -Quiet) { break }
+              Start-Sleep -Milliseconds 200
+            }
+            if (-not (Select-String -Path "$env:RUNNER_TEMP\auth-out.txt" -Pattern '^READY$' -Quiet)) { throw 'Reference startup timeout' }
+            & .\dist\GPUtoCPU.exe --mutual-test
             if ($LASTEXITCODE -ne 0) { throw 'Reference authentication failed' }
             if (-not $p.WaitForExit(10000)) { throw 'Reference timeout' }
             if ($p.ExitCode -ne 0) { throw 'Reference rejected worker' }
@@ -138,7 +142,12 @@ jobs:
           $udp = [Net.Sockets.UdpClient]::new(28832)
           $p = Start-Process -FilePath (Get-Command python.exe).Source -ArgumentList 'engine/windows/auth_reference.py' -PassThru -NoNewWindow -RedirectStandardOutput "$env:RUNNER_TEMP\auth-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\auth-err.txt"
           try {
-            Start-Sleep -Seconds 2
+            for ($i=0; $i -lt 100; $i++) {
+              if ($p.HasExited) { Get-Content "$env:RUNNER_TEMP\auth-err.txt"; throw 'Reference exited before ready' }
+              if (Select-String -Path "$env:RUNNER_TEMP\auth-out.txt" -Pattern '^READY$' -Quiet) { break }
+              Start-Sleep -Milliseconds 200
+            }
+            if (-not (Select-String -Path "$env:RUNNER_TEMP\auth-out.txt" -Pattern '^READY$' -Quiet)) { throw 'Reference startup timeout' }
             $w = Start-Process .\dist\GPUtoCPU.exe -ArgumentList '--join-once' -PassThru -NoNewWindow
             $pending = $udp.ReceiveAsync()
             if (-not $pending.Wait(5000)) { throw 'Discovery timeout' }
