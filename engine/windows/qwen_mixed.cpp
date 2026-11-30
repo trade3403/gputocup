@@ -51,7 +51,11 @@ void address(sockaddr_in& a,int port){a.sin_family=AF_INET;a.sin_port=htons(port
 Sock dial(int port){Sock fd=socket(AF_INET,SOCK_STREAM,0);if(fd==bad)throw std::runtime_error("socket");sockaddr_in a{};address(a,port);sockaddr_in local{};address(local,28800+port-28800-1);local.sin_port=0;if(bind(fd,reinterpret_cast<sockaddr*>(&local),sizeof(local)))throw std::runtime_error("source bind");if(connect(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a)))throw std::runtime_error("connect");timeout(fd);return fd;}
 Sock listen_local(int port){Sock fd=socket(AF_INET,SOCK_STREAM,0);if(fd==bad)throw std::runtime_error("socket");int yes=1;setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,reinterpret_cast<const char*>(&yes),sizeof(yes));sockaddr_in a{};address(a,port);if(bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a))||listen(fd,1))throw std::runtime_error("listen");return fd;}
 
+#ifdef GPUCPU_EMBED_MIXED
+int mixed_model_main(int argc,char** argv){
+#else
 int main(int argc,char** argv){
+#endif
 
 #ifdef _WIN32
  WSADATA ws{};if(WSAStartup(MAKEWORD(2,2),&ws))return 2;
@@ -79,4 +83,8 @@ int main(int argc,char** argv){
  Sock fd=rank+1<ends.size()?dial(28801+int(rank)):bad;
  if(rank){Sock listener=listen_local(28800+rank);std::cout<<"ready"<<std::endl;sockaddr_in peer{};socklen_t len=sizeof(peer);Sock up=accept(listener,reinterpret_cast<sockaddr*>(&peer),&len);close_socket(listener);in_addr expected{};if(up==bad||inet_pton(AF_INET,endpoint(28800+rank-1),&expected)!=1||peer.sin_addr.s_addr!=expected.s_addr)return 3;timeout(up);for(uint32_t step=0;step<5;++step){if(get(up)!=step)return 3;size_t t=get(up);if(!t||t>64||(step&&t!=1))return 3;V x(t*D);transfer(up,x.data(),x.size()*4,false);x=run(std::move(x),t);if(fd!=bad){frame(fd,step,t,x.data(),x.size());if(get(fd)!=step)return 3;transfer(fd,x.data()+(t-1)*D,D*4,false);}frame(up,step,0,x.data()+(t-1)*D,D);}close_socket(up);}
  else{auto emb=read("model.embed_tokens.weight",vocab*D),norm=read("model.norm.weight",D);std::ifstream f("results/qwen/tokens.txt");std::vector<int> ids;int id;while(f>>id){if(id<0||size_t(id)>=vocab)return 2;ids.push_back(id);}if(ids.size()<=5||ids.size()>64)return 2;size_t prompt=ids.size()-5;double total=0,maxerr=0;size_t bytes=0;for(uint32_t step=0;step<5;++step){size_t t=step?1:prompt,offset=step?prompt+step-1:0;auto start=std::chrono::steady_clock::now();V x(t*D);for(size_t i=0;i<t;++i)std::copy_n(emb.data()+size_t(ids[offset+i])*D,D,x.data()+i*D);x=run(std::move(x),t);frame(fd,step,t,x.data(),x.size());if(get(fd)!=step)return 3;V last(D);transfer(fd,last.data(),D*4,false);bytes+=(ends.size()-1)*(12+(t+1)*D*4);last=rms(last,norm,eps);auto y=mm(last,emb,1,D,vocab,Backend::strict);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();if(step)total+=sec;auto ref=read("ref"+std::to_string(step),vocab);for(size_t i=0;i<vocab;++i){double e=std::abs(double(y[i])-ref[i]);maxerr=std::max(maxerr,e);if(!std::isfinite(y[i])||e>0.03+0.001*std::abs(ref[i]))return 1;}if(int(std::max_element(y.begin(),y.end())-y.begin())!=ids[prompt+step])return 3;std::cout<<"step="<<step<<" seconds="<<sec<<std::endl;}std::cout<<"matched_tokens=5 max_abs="<<maxerr<<" cached_decode_tokens_per_second="<<4/total<<" wire_application_bytes="<<bytes<<std::endl;}if(fd!=bad)close_socket(fd);
+#ifdef _WIN32
+ WSACleanup();
+#endif
+ return 0;
 }
