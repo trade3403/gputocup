@@ -63,7 +63,7 @@ bool equal_mac(const std::array<unsigned char,32>& a,const std::array<unsigned c
 bool transfer(SOCKET fd,char* p,int len,bool sending){
  while(len>0){int n=sending?send(fd,p,len,0):recv(fd,p,len,0);if(n<=0)return false;p+=n;len-=n;}return true;
 }
-int authenticated_local(const char* host="127.0.0.1",bool report=false){
+int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task=false){
  char keybuf[65]{};DWORD n=GetEnvironmentVariableA("GPUCPU_TEST_KEY",keybuf,sizeof(keybuf));
  if(n!=64)return 13;
  std::string key(keybuf,n),a,b(32,'\0');SecureZeroMemory(keybuf,sizeof(keybuf));
@@ -85,7 +85,20 @@ int authenticated_local(const char* host="127.0.0.1",bool report=false){
  std::string payload=std::to_string(si.dwNumberOfProcessors)+" "+std::to_string(m.ullTotalPhys)+" "+std::to_string(m.ullAvailPhys);
  std::array<unsigned char,32> tag{},receipt{},want{};
  unsigned char length=static_cast<unsigned char>(payload.size());
- if(payload.size()<=128&&hmac(key,"GPUCPU/1 inventory "+a+b+payload,tag)&&transfer(fd,reinterpret_cast<char*>(&length),1,true)&&transfer(fd,payload.data(),int(payload.size()),true)&&transfer(fd,reinterpret_cast<char*>(tag.data()),32,true)&&transfer(fd,reinterpret_cast<char*>(receipt.data()),32,false)&&hmac(key,"GPUCPU/1 receipt "+a+b+payload,want)&&equal_mac(receipt,want)){std::cout<<"INVENTORY_PASS\n";rc=0;}
+ if(payload.size()<=128&&hmac(key,"GPUCPU/1 inventory "+a+b+payload,tag)&&transfer(fd,reinterpret_cast<char*>(&length),1,true)&&transfer(fd,payload.data(),int(payload.size()),true)&&transfer(fd,reinterpret_cast<char*>(tag.data()),32,true)&&transfer(fd,reinterpret_cast<char*>(receipt.data()),32,false)&&hmac(key,"GPUCPU/1 receipt "+a+b+payload,want)&&equal_mac(receipt,want)){std::cout<<"INVENTORY_PASS\n";rc=0;
+ if(task){
+ rc=17;
+ std::string request(12,'\0');std::array<unsigned char,32> mac{},expected{},result_mac{};
+ if(transfer(fd,request.data(),12,false)&&transfer(fd,reinterpret_cast<char*>(mac.data()),32,false)&&hmac(key,"GPUCPU/1 task "+a+b+request,expected)&&equal_mac(mac,expected)&&request.substr(0,8)=="GEMM0064"){
+ unsigned int seed=0;for(int i=8;i<12;++i)seed=(seed<<8)|static_cast<unsigned char>(request[i]);
+ constexpr int n=64;std::vector<float>x(n*n),y(n*n),z(n*n,0);
+ for(int i=0;i<n*n;++i){x[i]=float((seed+unsigned(i))%17);y[i]=float((seed+unsigned(i)*3u)%13);}
+ for(int i=0;i<n;++i)for(int k=0;k<n;++k)for(int j=0;j<n;++j)z[i*n+j]+=x[i*n+k]*y[k*n+j];
+ std::string result;result.reserve(n*n*4);
+ for(float v:z){auto u=static_cast<uint32_t>(v);for(int shift=24;shift>=0;shift-=8)result.push_back(static_cast<char>((u>>shift)&255));}
+ if(hmac(key,"GPUCPU/1 result "+a+b+request+result,result_mac)&&transfer(fd,result.data(),int(result.size()),true)&&transfer(fd,reinterpret_cast<char*>(result_mac.data()),32,true)&&transfer(fd,reinterpret_cast<char*>(mac.data()),32,false)&&hmac(key,"GPUCPU/1 accepted "+a+b+request+result,expected)&&equal_mac(mac,expected)){std::cout<<"REMOTE_GEMM_PASS\n";rc=0;}
+ }
+ }}
  }
  }
  }
@@ -145,6 +158,7 @@ int main(int argc,char**argv){
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
+ if(argc==3&&std::string(argv[1])=="--task-test")return authenticated_local(argv[2],true,true);
  if(argc==3&&std::string(argv[1])=="--inventory-test")return authenticated_local(argv[2],true);
  if(argc==3&&std::string(argv[1])=="--peer-test")return authenticated_local(argv[2]);
  if(argc==2&&std::string(argv[1])=="--mutual-test")return authenticated_local();
