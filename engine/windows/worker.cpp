@@ -111,30 +111,6 @@ int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task
  }
  SecureZeroMemory(key.data(),key.size());WSACleanup();return rc;
 }
-int auth_network_test(){
- // Fixed test-only key; endpoint is deliberately restricted to loopback.
- const std::string key(32,'K');std::string a,b(32,'\0');
- std::array<unsigned char,32> proof{},expected{},received{};
- if(!random_nonce(a))return 13;
- WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 13;
- SOCKET fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
- sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
- DWORD timeout=5000;
- int rc=14;
- if(fd!=INVALID_SOCKET){
- setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
- setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
- if(connect(fd,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0 &&
- transfer(fd,a.data(),32,true)&&transfer(fd,b.data(),32,false)&&
- transfer(fd,reinterpret_cast<char*>(received.data()),32,false)&&
- hmac(key,"GPUCPU/1 server "+a+b,expected)&&equal_mac(received,expected)&&
- hmac(key,"GPUCPU/1 worker "+a+b,proof)&&transfer(fd,reinterpret_cast<char*>(proof.data()),32,true)){
- char ack=0;if(transfer(fd,&ack,1,false)&&ack==1){std::cout<<"AUTH_NETWORK_PASS\n";rc=0;}
- }
- closesocket(fd);
- }
- WSACleanup();return rc;
-}
 int challenge_test(){
  std::string a,b; if(!random_nonce(a)||!random_nonce(b)||a==b)return 10;
  const std::string key(32,'K');
@@ -166,7 +142,6 @@ int main(int argc,char**argv){
  if(argc==3&&std::string(argv[1])=="--inventory-test")return authenticated_local(argv[2],true);
  if(argc==3&&std::string(argv[1])=="--peer-test")return authenticated_local(argv[2]);
  if(argc==2&&std::string(argv[1])=="--mutual-test")return authenticated_local();
- if(argc==2&&std::string(argv[1])=="--auth-network-test")return auth_network_test();
  if(argc==2&&std::string(argv[1])=="--challenge-test")return challenge_test();
  if(argc==2&&std::string(argv[1])=="--auth-test")return auth_test();
  if(argc==2&&std::string(argv[1])=="--discover-test")return discover(true);
