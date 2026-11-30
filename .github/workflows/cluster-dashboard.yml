@@ -1,0 +1,37 @@
+name: Cluster dashboard
+on:
+  push:
+    branches: [dev/cluster-dashboard]
+    paths: ['dashboard/**', 'docs/dashboard/**', '.github/workflows/cluster-dashboard.yml']
+  pull_request:
+    paths: ['dashboard/**', 'docs/dashboard/**', '.github/workflows/cluster-dashboard.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    if: github.ref == 'refs/heads/dev/cluster-dashboard' || github.head_ref == 'dev/cluster-dashboard'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test dashboard
+        run: |
+          cmake -S dashboard -B build-dashboard -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-dashboard --parallel 2
+          ctest --test-dir build-dashboard --output-on-failure --no-tests=error
+  report:
+    if: always() && (github.ref == 'refs/heads/dev/cluster-dashboard' || github.head_ref == 'dev/cluster-dashboard')
+    needs: [test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESULT: ${{ needs.test.result }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - run: |
+          state=failure
+          case "$RESULT" in success) state=success;; cancelled) state=error;; esac
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f state="$state" -f context=cluster-dashboard/ci -f description="Run $GITHUB_RUN_ID: $RESULT" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
