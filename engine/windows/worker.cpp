@@ -83,9 +83,6 @@ int authenticated_local(){
  }
  SecureZeroMemory(key.data(),key.size());WSACleanup();return rc;
 }
-bool transfer(SOCKET fd,char* data,int size,bool sending){
- int off=0;while(off<size){int n=sending?send(fd,data+off,size-off,0):recv(fd,data+off,size-off,0);if(n<=0)return false;off+=n;}return true;
-}
 int auth_network_test(){
  // Fixed test-only key; endpoint is deliberately restricted to loopback.
  const std::string key(32,'K');std::string a,b(32,'\0');
