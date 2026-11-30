@@ -4,6 +4,7 @@ import hmac
 import os
 import secrets
 import socket
+import struct
 
 def read_exact(conn, n):
     data = bytearray()
@@ -37,6 +38,21 @@ def serve(conn, key):
             return False
         print(f"INVENTORY cpu={cpu} total={total} available={available}", flush=True)
         conn.sendall(proof(key, b"receipt", a, b + payload))
+        if os.environ.get("GPUCPU_TASK") == "1":
+            seed = secrets.randbelow(100000)
+            request = b"GEMM0064" + struct.pack("!I", seed)
+            conn.sendall(request + proof(key, b"task", a, b + request))
+            result = read_exact(conn, 64 * 64 * 4)
+            tag = read_exact(conn, 32)
+            if not hmac.compare_digest(tag, proof(key, b"result", a, b + request + result)):
+                return False
+            x = [(seed + i) % 17 for i in range(4096)]
+            y = [(seed + i * 3) % 13 for i in range(4096)]
+            expected = [sum(x[i*64+k]*y[k*64+j] for k in range(64)) for i in range(64) for j in range(64)]
+            if list(struct.unpack("!4096I", result)) != expected:
+                return False
+            conn.sendall(proof(key, b"accepted", a, b + request + result))
+            print("REMOTE_GEMM_VERIFIED 4096/4096", flush=True)
     return valid
 
 if __name__ == "__main__":
