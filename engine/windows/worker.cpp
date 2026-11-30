@@ -52,6 +52,22 @@ bool hmac(const std::string& key,const std::string& msg,std::array<unsigned char
  if(ok)ok=BCryptFinishHash(hash,out.data(),ULONG(out.size()),0)>=0;
  if(hash)BCryptDestroyHash(hash);BCryptCloseAlgorithmProvider(alg,0);return ok;
 }
+bool random_nonce(std::string& nonce){
+ std::array<unsigned char,32> bytes{};
+ if(BCryptGenRandom(nullptr,bytes.data(),ULONG(bytes.size()),BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0)return false;
+ nonce.assign(reinterpret_cast<const char*>(bytes.data()),bytes.size());return true;
+}
+bool equal_mac(const std::array<unsigned char,32>& a,const std::array<unsigned char,32>& b){
+ unsigned char diff=0;for(size_t i=0;i<a.size();++i)diff|=a[i]^b[i];return diff==0;
+}
+int challenge_test(){
+ std::string a,b; if(!random_nonce(a)||!random_nonce(b)||a==b)return 10;
+ const std::string key(32,'K');
+ std::array<unsigned char,32> proof{},expected{},fresh{},server{},wrong{};
+ if(!hmac(key,"GPUCPU/1 worker "+a+b,proof)||!hmac(key,"GPUCPU/1 worker "+a+b,expected)||!hmac(key,"GPUCPU/1 worker "+b+a,fresh)||!hmac(key,"GPUCPU/1 server "+a+b,server)||!hmac(std::string(32,'X'),"GPUCPU/1 worker "+a+b,wrong))return 11;
+ if(!equal_mac(proof,expected)||equal_mac(proof,fresh)||equal_mac(proof,server)||equal_mac(proof,wrong))return 12;
+ std::cout<<"CHALLENGE_SELF_TEST_PASS\n";return 0;
+}
 int auth_test(){
  std::array<unsigned char,32> mac{},changed{};
  const std::string key(20,char(0x0b));
@@ -71,6 +87,7 @@ int main(int argc,char**argv){
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
+ if(argc==2&&std::string(argv[1])=="--challenge-test")return challenge_test();
  if(argc==2&&std::string(argv[1])=="--auth-test")return auth_test();
  if(argc==2&&std::string(argv[1])=="--discover-test")return discover(true);
  if(argc==2&&std::string(argv[1])=="--discover")return discover(false);
