@@ -1,0 +1,14 @@
+set -eu
+"$1" 18765 "$2" &
+pid=$!
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+url=http://127.0.0.1:18765
+for i in $(seq 1 30); do
+  if curl -fsS "$url/api/health" > /tmp/dashboard-health-$$; then break; fi
+  sleep .1
+done
+grep -F '"cluster_connected":false' /tmp/dashboard-health-$$
+rm -f /tmp/dashboard-health-$$
+curl -fsS "$url/api/overview" | grep -F '"nodes":null'
+curl -fsS "$url/" | grep -F 'Cluster overview'
+test "$(curl -s -o /dev/null -w '%{http_code}' "$url/missing")" = 404
