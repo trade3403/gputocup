@@ -1,0 +1,49 @@
+name: Native distributed GEMM
+on:
+  pull_request:
+    paths:
+      - 'experiments/distributed_gemm.cpp'
+      - '.github/workflows/native-distributed-gemm.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gemm:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/sdxl-full-cross-runner')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        rank: [0, 1]
+    env:
+      RANK: ${{ matrix.rank }}
+      PREFIX: gemm-${{ github.run_id }}-${{ github.run_attempt }}
+      OPENBLAS_NUM_THREADS: "4"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libopenblas-dev
+          g++ -std=c++17 -O3 -Wall -Wextra experiments/distributed_gemm.cpp -lopenblas -o /tmp/gemm
+      - uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: ${{ env.PREFIX }}-${{ matrix.rank }}
+      - run: |
+          set -euo pipefail
+          tailscale status --json | jq -e '.BackendState == "Running"' >/dev/null
+          master=$(tailscale ip -4)
+          if [ "$RANK" = 1 ]; then
+            for i in $(seq 1 120); do
+              master=$(tailscale status --json | jq -r --arg host "$PREFIX-0" '(.Peer // {}) | .[] | select(.HostName == $host) | .TailscaleIPs[] | select(contains(":") | not)' | head -n1)
+              if [ -n "$master" ]; then break; fi
+              sleep 2
+            done
+          fi
+          test -n "$master"
+          cat /proc/sys/kernel/random/boot_id
+          lscpu
+          timeout 240 /tmp/gemm "$RANK" 2048 "$master"
