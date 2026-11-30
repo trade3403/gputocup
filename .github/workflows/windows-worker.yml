@@ -48,12 +48,7 @@ jobs:
             $stream = $client.GetStream()
             $reader = [System.IO.StreamReader]::new($stream)
             $line = $reader.ReadLine()
-            if ($line -notmatch '^GPUCPU/1 ([1-9][0-9]*) ([1-9][0-9]*) ([0-9]+)
-        with:
-          name: GPUtoCPU-windows-x64
-          path: dist/GPUtoCPU.exe
-          if-no-files-found: error
-) { throw 'Invalid registration' }
+            if ($line -notmatch '^GPUCPU/1 ([1-9][0-9]*) ([1-9][0-9]*) ([0-9]+)$') { throw 'Invalid registration' }
             $reply = [Text.Encoding]::ASCII.GetBytes("REGISTERED`n")
             $stream.Write($reply,0,$reply.Length)
             $client.Dispose()
