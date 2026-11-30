@@ -188,9 +188,8 @@ jobs:
           export GPUCPU_TEST_BIND="$(tailscale ip -4)"
           export GPUCPU_TEST_KEY="$(python -c 'import os,hmac; print(hmac.digest(os.environ["TS_KEY"].encode(),b"gpucpu-ci-auth-\x00${{ github.run_id }}-${{ github.run_attempt }}","sha256").hex().upper())')"
           unset TS_KEY
-          export GPUCPU_INVENTORY=1
-          export GPUCPU_TASK=1
-          python engine/windows/auth_reference.py
+          g++ -std=c++17 -O2 engine/windows/native_coordinator.cpp -lcrypto -o /tmp/native_coordinator
+          timeout 300 /tmp/native_coordinator
   cross-windows:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
     runs-on: windows-2022
@@ -231,7 +230,7 @@ jobs:
             }
             if (-not $peer) { throw 'Linux peer not found' }
             $ip = $peer.TailscaleIPs | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
-            & .\GPUtoCPU.exe --task-test $ip
+            & .\GPUtoCPU.exe --inventory-test $ip
             if ($LASTEXITCODE -ne 0) { throw 'Cross-runner authentication failed' }
           } finally {
             Remove-Item Env:GPUCPU_TEST_KEY -ErrorAction SilentlyContinue
