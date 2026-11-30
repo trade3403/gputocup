@@ -34,6 +34,11 @@ jobs:
           & .\dist\GPUtoCPU.exe --self-test
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash .\dist\GPUtoCPU.exe -Algorithm SHA256 | Format-List
+      - name: Validate native authentication primitive
+        shell: pwsh
+        run: |
+          & .\dist\GPUtoCPU.exe --auth-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Validate local registration
         shell: pwsh
         run: |
