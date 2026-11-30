@@ -11,7 +11,7 @@ jobs:
   test:
     if: github.ref == 'refs/heads/dev/cluster-dashboard' || github.head_ref == 'dev/cluster-dashboard'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Build and test dashboard
@@ -19,6 +19,29 @@ jobs:
           cmake -S dashboard -B build-dashboard -DCMAKE_BUILD_TYPE=Release
           cmake --build build-dashboard --parallel 2
           ctest --test-dir build-dashboard --output-on-failure --no-tests=error
+      - name: Install browser test dependencies
+        run: |
+          npm install --no-save --no-package-lock playwright@1.51.1
+          npx playwright install --with-deps chromium
+      - name: Run real browser acceptance
+        run: |
+          build-dashboard/cluster-dashboard 18766 dashboard/index.html > dashboard-server.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 50); do
+            if curl -fsS http://127.0.0.1:18766/api/health; then break; fi
+            sleep 0.2
+          done
+          node dashboard/browser_test.cjs
+      - name: Upload browser screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-browser-screenshots
+          path: |
+            dashboard-screenshots/*.png
+            dashboard-server.log
+          if-no-files-found: warn
   report:
     if: always() && (github.ref == 'refs/heads/dev/cluster-dashboard' || github.head_ref == 'dev/cluster-dashboard')
     needs: [test]
