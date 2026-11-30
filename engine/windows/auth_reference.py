@@ -31,9 +31,9 @@ if __name__ == "__main__":
     if len(key) != 64:
         raise ValueError("invalid test key length")
     with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 28833))
+        listener.bind((os.environ.get("GPUCPU_TEST_BIND", "127.0.0.1"), 28833))
         listener.listen(1)
-        listener.settimeout(10)
+        listener.settimeout(300)
         print("READY", flush=True)
         conn, _ = listener.accept()
         with conn:
