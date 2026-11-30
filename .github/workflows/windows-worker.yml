@@ -1,0 +1,36 @@
+name: Windows native worker
+on:
+  push:
+    branches: [dev/windows-worker]
+    paths:
+      - 'engine/windows/**'
+      - '.github/workflows/windows-worker.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile native x64 executable
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          mkdir dist
+          cl /nologo /std:c++17 /O2 /MT /EHsc /W4 engine\windows\worker.cpp /Fe:dist\GPUtoCPU.exe
+      - name: Run native executable
+        shell: pwsh
+        run: |
+          & .\dist\GPUtoCPU.exe --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash .\dist\GPUtoCPU.exe -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GPUtoCPU-windows-x64
+          path: dist/GPUtoCPU.exe
+          if-no-files-found: error
