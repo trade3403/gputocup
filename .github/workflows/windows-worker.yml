@@ -5,11 +5,16 @@ on:
     paths:
       - 'engine/windows/**'
       - '.github/workflows/windows-worker.yml'
+  pull_request:
+    paths:
+      - 'engine/windows/**'
+      - '.github/workflows/windows-worker.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker')
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
