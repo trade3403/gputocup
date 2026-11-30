@@ -23,3 +23,5 @@ target_link_libraries(cluster-dashboard PRIVATE OpenSSL::Crypto)
 add_executable(enrollment-test enrollment_test.cpp)
 target_compile_features(enrollment-test PRIVATE cxx_std_17)
 add_test(NAME enrollment COMMAND enrollment-test)
+
+target_link_libraries(cluster-dashboard PRIVATE Threads::Threads)
