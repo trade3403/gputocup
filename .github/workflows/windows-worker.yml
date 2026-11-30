@@ -73,34 +73,6 @@ jobs:
             if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Authentication worker timeout' }
             if ($p.ExitCode -ne 0) { throw 'Mutual authentication failed' }
           } finally { $listener.Stop(); Remove-Item Env:GPUCPU_TEST_KEY }
-      - name: Validate mutual TCP authentication
-        shell: pwsh
-        run: |
-          $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,28833)
-          $listener.Start()
-          try {
-            $p = Start-Process -FilePath .\dist\GPUtoCPU.exe -ArgumentList '--auth-network-test' -PassThru -NoNewWindow
-            $pending = $listener.AcceptTcpClientAsync()
-            if (-not $pending.Wait(5000)) { throw 'Authentication timeout' }
-            $client = $pending.Result
-            $client.ReceiveTimeout = 5000
-            $stream = $client.GetStream()
-            $reader = [IO.BinaryReader]::new($stream)
-            $a = $reader.ReadBytes(32)
-            if ($a.Length -ne 32) { throw 'Short nonce' }
-            $b = [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
-            $mac = [Security.Cryptography.HMACSHA256]::new([Text.Encoding]::ASCII.GetBytes(('K' * 32)))
-            $server = $mac.ComputeHash([byte[]]([Text.Encoding]::ASCII.GetBytes('GPUCPU/1 server ') + $a + $b))
-            $stream.Write($b,0,32)
-            $stream.Write($server,0,32)
-            $proof = $reader.ReadBytes(32)
-            $expected = $mac.ComputeHash([byte[]]([Text.Encoding]::ASCII.GetBytes('GPUCPU/1 worker ') + $a + $b))
-            if ([Convert]::ToHexString($proof) -ne [Convert]::ToHexString($expected)) { throw 'Invalid proof' }
-            $stream.WriteByte(1)
-            $client.Dispose()
-            if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Worker timeout' }
-            if ($p.ExitCode -ne 0) { throw 'Authentication failed' }
-          } finally { $listener.Stop() }
       - name: Validate portable Linux protocol reference
         shell: pwsh
         run: |
