@@ -1,0 +1,112 @@
+name: SDXL CFG parallel CPU comparison
+on:
+  pull_request:
+    paths:
+      - 'experiments/sdxl_cfg_parallel.py'
+      - '.github/workflows/sdxl-cfg-parallel.yml'
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Run full 1024px 30-step acceptance"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/sdxl-full-cross-runner')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - {world: 1, rank: 0}
+          - {world: 2, rank: 0}
+          - {world: 2, rank: 1}
+    env:
+      SDXL_FULL: ${{ inputs.full && '1' || '0' }}
+      SDXL_SIZE: ${{ inputs.full && '1024' || '256' }}
+      SDXL_STEPS: ${{ inputs.full && '30' || '1' }}
+      CUDA_VISIBLE_DEVICES: ""
+      OMP_NUM_THREADS: "4"
+      MKL_NUM_THREADS: "4"
+      MKL_CBWR: "COMPATIBLE"
+      WORLD_SIZE: ${{ matrix.world }}
+      RANK: ${{ matrix.rank }}
+      PREFIX: cfg-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install --no-cache-dir torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-cache-dir diffusers==0.35.2 transformers==4.51.3 accelerate==1.6.0 huggingface-hub==0.34.4 safetensors pillow numpy
+      - uses: tailscale/github-action@v3
+        if: matrix.world == 2
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: ${{ env.PREFIX }}-${{ matrix.rank }}
+      - name: Discover authenticated peer
+        if: matrix.world == 2
+        run: |
+          set -euo pipefail
+          tailscale status --json | jq -e '.BackendState == "Running"' >/dev/null
+          own=$(tailscale ip -4)
+          for i in $(seq 1 360); do
+            peer=$(tailscale status --json | jq -r --arg host "$PREFIX-$((1-RANK))" '(.Peer // {}) | .[] | select(.HostName == $host) | .TailscaleIPs[] | select(contains(":") | not)' | head -n1)
+            if [ -n "$peer" ]; then break; fi
+            sleep 5
+          done
+          test -n "$peer"
+          master=$own
+          if [ "$RANK" = 1 ]; then master=$peer; fi
+          echo "MASTER_ADDR=$master" >> "$GITHUB_ENV"
+          echo "MASTER_PORT=28811" >> "$GITHUB_ENV"
+          echo "GLOO_SOCKET_IFNAME=tailscale0" >> "$GITHUB_ENV"
+      - name: Run selected numerical probe
+        run: |
+          set -euo pipefail
+          mkdir -p report
+          lscpu > report/cpu.txt
+          /usr/bin/time -v python -u experiments/sdxl_cfg_parallel.py 2>&1 | tee report/timing.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cfg-${{ matrix.world }}-${{ matrix.rank }}
+          path: report/
+  compare:
+    needs: benchmark
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: reports
+      - run: |
+          pip install numpy pillow
+          python - <<'PY'
+          import json,numpy as np
+          from pathlib import Path
+          from PIL import Image
+          a,b=[Path("reports")/x for x in ("cfg-1-0","cfg-2-0")]
+          x,y=[np.load(p/"latents.npy") for p in (a,b)]
+          full=(a/"sdxl-1024.png").exists()
+          if full: u,v=[np.asarray(Image.open(p/"sdxl-1024.png"),dtype=float) for p in (a,b)]
+          s,t=[json.loads((p/"report.json").read_text()) for p in (a,b)]
+          w=json.loads((Path("reports/cfg-2-1")/"report.json").read_text())
+          for i,j in zip(t["steps"],w["steps"]):
+              print("step",i["step"],"compute_rank0",i["compute_seconds"],"compute_rank1",j["compute_seconds"],"imbalance",abs(i["compute_seconds"]-j["compute_seconds"]),"sync_residual_estimate",max(0,max(i["round_seconds"],j["round_seconds"])-max(i["compute_seconds"],j["compute_seconds"])))
+          print("denoise_speedup",s["denoise_seconds"]/t["denoise_seconds"])
+          print("latent_max_abs",np.max(np.abs(x-y)))
+          p,q=[np.load(z/"trace.npy") for z in (a,b)]
+          for i,d in enumerate(np.abs(p-q)):
+              print("trace_step",i+1,"negative_positive_latent_max_abs",d.reshape(3,-1).max(axis=1).tolist())
+          np.testing.assert_allclose(x,y,rtol=1e-4,atol=1e-4)
+          if full:
+              print("pixel_mae",np.mean(np.abs(u-v)))
+              assert np.mean(np.abs(u-v))<=0.1
+          PY
