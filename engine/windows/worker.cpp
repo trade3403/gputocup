@@ -60,6 +60,29 @@ bool random_nonce(std::string& nonce){
 bool equal_mac(const std::array<unsigned char,32>& a,const std::array<unsigned char,32>& b){
  unsigned char diff=0;for(size_t i=0;i<a.size();++i)diff|=a[i]^b[i];return diff==0;
 }
+bool transfer(SOCKET fd,char* p,int len,bool sending){
+ while(len>0){int n=sending?send(fd,p,len,0):recv(fd,p,len,0);if(n<=0)return false;p+=n;len-=n;}return true;
+}
+int authenticated_local(){
+ char keybuf[65]{};DWORD n=GetEnvironmentVariableA("GPUCPU_TEST_KEY",keybuf,sizeof(keybuf));
+ if(n!=64)return 13;
+ std::string key(keybuf,n),a,b(32,'\0');SecureZeroMemory(keybuf,sizeof(keybuf));
+ if(!random_nonce(a))return 14;
+ WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 14;
+ SOCKET fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+ sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);addr.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+ DWORD timeout=5000;int rc=15;
+ if(fd!=INVALID_SOCKET){
+ setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
+ setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
+ std::array<unsigned char,32> proof{},expected{},reply{};
+ if(connect(fd,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0&&transfer(fd,a.data(),32,true)&&transfer(fd,b.data(),32,false)&&transfer(fd,reinterpret_cast<char*>(reply.data()),32,false)&&hmac(key,"GPUCPU/1 server "+a+b,expected)&&equal_mac(reply,expected)&&hmac(key,"GPUCPU/1 worker "+a+b,proof)&&transfer(fd,reinterpret_cast<char*>(proof.data()),32,true)){
+ char ack=0;if(transfer(fd,&ack,1,false)&&ack==1){std::cout<<"MUTUAL_AUTH_PASS\n";rc=0;}
+ }
+ closesocket(fd);
+ }
+ SecureZeroMemory(key.data(),key.size());WSACleanup();return rc;
+}
 int challenge_test(){
  std::string a,b; if(!random_nonce(a)||!random_nonce(b)||a==b)return 10;
  const std::string key(32,'K');
@@ -87,6 +110,7 @@ int main(int argc,char**argv){
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
+ if(argc==2&&std::string(argv[1])=="--mutual-test")return authenticated_local();
  if(argc==2&&std::string(argv[1])=="--challenge-test")return challenge_test();
  if(argc==2&&std::string(argv[1])=="--auth-test")return auth_test();
  if(argc==2&&std::string(argv[1])=="--discover-test")return discover(true);
