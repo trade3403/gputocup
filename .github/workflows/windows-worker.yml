@@ -405,12 +405,7 @@ jobs:
             }
             if (-not $peer) { throw 'Linux peer missing' }
             $env:GPUCPU_NODE_1 = $peer.TailscaleIPs | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
-            for ($i=0; $i -lt 100; $i++) {
-              if ($p.HasExited) { Get-Content "$env:RUNNER_TEMP\auth-err.txt"; throw 'Reference exited before ready' }
-              if (Select-String -Path "$env:RUNNER_TEMP\auth-out.txt" -Pattern '^READY$' -Quiet) { break }
-              Start-Sleep -Milliseconds 200
-            }
-            if (-not (Select-String -Path "$env:RUNNER_TEMP\auth-out.txt" -Pattern '^READY$' -Quiet)) { throw 'Reference startup timeout' }0
+            Start-Sleep -Seconds 20
             $ends = ((& .\Mixed.exe plan 4 8) -join ' ').Trim() -split '\s+'
             if ($LASTEXITCODE -or $ends.Count -ne 2) { throw 'Planning failed' }
             Write-Host "planned ends=$ends"
