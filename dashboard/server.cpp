@@ -11,6 +11,10 @@
 #include <sys/sysinfo.h>
 #include "auth_inventory.hpp"
 #include <poll.h>
+#include <thread>
+#include <atomic>
+#include <openssl/sha.h>
+#include <openssl/evp.h>
 #include "enrollment.hpp"
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -60,13 +64,22 @@ int main(int argc,char**argv){
   sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);
   if(inet_pton(AF_INET,ip,&addr.sin_addr)!=1||bind(auth,(sockaddr*)&addr,sizeof addr)||listen(auth,8))return 1;
  }
+ std::atomic<unsigned> active{0};
  for(;;){
  registry.expire(dashboard::Clock::now());
  pollfd ready[2]={{s,POLLIN,0},{auth,POLLIN,0}};
- if(poll(ready,2,1000)<0){if(errno==EINTR)continue;return 1;}
- if(ready[1].revents&POLLIN){sockaddr_in remote{};socklen_t size=sizeof remote;int peer=accept(auth,(sockaddr*)&remote,&size);if(peer>=0){if(enrolled.empty())dashboard::inventory_session(peer,key,id,os,registry);else{char ip[INET_ADDRSTRLEN]{};if(inet_ntop(AF_INET,&remote.sin_addr,ip,sizeof ip)){auto e=dashboard::enrolled_peer(enrolled,ip);if(e)dashboard::inventory_session(peer,e->key,e->id,e->os,registry);}}close(peer);}}
+ if(poll(ready,2,1000)<0){if(errno==EINTR)continue;std::_Exit(1);}
+ if(ready[1].revents&POLLIN){
+ sockaddr_in remote{};socklen_t size=sizeof remote;int peer=accept(auth,(sockaddr*)&remote,&size);
+ if(peer>=0){
+  dashboard::Enrollment selected{"",id,os,key};bool allowed=enrolled.empty();
+  if(!allowed){char ip[INET_ADDRSTRLEN]{};if(inet_ntop(AF_INET,&remote.sin_addr,ip,sizeof ip)){auto e=dashboard::enrolled_peer(enrolled,ip);if(e){selected=*e;allowed=true;}}}
+  if(!allowed||active.load()>=16)close(peer);
+  else {++active;try{std::thread([peer,selected,&registry,&active]{try{dashboard::inventory_session(peer,selected.key,selected.id,selected.os,registry);}catch(...){}close(peer);--active;}).detach();}catch(...){close(peer);--active;}}
+ }
+ }
  if(!(ready[0].revents&POLLIN))continue;
- int c=accept(s,nullptr,nullptr);if(c<0){if(errno==EINTR)continue;return 1;}
+ int c=accept(s,nullptr,nullptr);if(c<0){if(errno==EINTR)continue;std::_Exit(1);}
  timeval t{2,0};setsockopt(c,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof t);setsockopt(c,SOL_SOCKET,SO_SNDTIMEO,&t,sizeof t);
  std::string req;char buf[1024];while(req.size()<8192&&req.find("\r\n\r\n")==std::string::npos){auto n=recv(c,buf,sizeof buf,0);if(n<=0)break;req.append(buf,n);}
  std::string body,type="application/json",status="200 OK";
