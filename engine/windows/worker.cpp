@@ -130,7 +130,7 @@ int auth_test(){
  if(hex!=expected||mac==changed)return 9;
  std::cout<<"HMAC_SELF_TEST_PASS\n";return 0;
 }
-int main(int argc,char**argv){
+int worker_main(int argc,char**argv){
  MEMORYSTATUSEX m{};m.dwLength=sizeof(m);if(!GlobalMemoryStatusEx(&m))return 1;
  SYSTEM_INFO s{};GetNativeSystemInfo(&s);
  if(s.wProcessorArchitecture!=PROCESSOR_ARCHITECTURE_AMD64)return 2;
@@ -159,4 +159,17 @@ int main(int argc,char**argv){
  do{std::string peer;int rc=discover(once,&peer);if(!rc)rc=authenticated_local(peer.c_str(),true,true);if(!rc)std::cout<<"AUTO_JOIN_TASK_PASS\n";else std::cout<<"Join failed; retrying when enabled. code="<<rc<<"\n";if(once)return rc;Sleep(3000);}while(true);
  }
  return 2;
+}
+
+#ifdef GPUCPU_EMBED_MIXED
+int mixed_model_main(int argc,char** argv);
+#endif
+int main(int argc,char** argv){
+#ifdef GPUCPU_EMBED_MIXED
+ if(argc>=2&&std::string(argv[1])=="--model"){
+ try{return mixed_model_main(argc-1,argv+1);}
+ catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 20;}
+ }
+#endif
+ return worker_main(argc,argv);
 }
