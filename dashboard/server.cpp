@@ -9,6 +9,12 @@
 #include <sstream>
 #include <iostream>
 #include <sys/sysinfo.h>
+#include "registry.hpp"
+static std::string overview(const dashboard::Registry& registry){
+ auto t=registry.totals(dashboard::Clock::now());
+ if(!t.nodes)return R"({"source":"unconnected","nodes":null,"model":null,"tokens_per_second":null})";
+ return "{\"source\":\"verified_registry\",\"nodes\":"+std::to_string(t.nodes)+",\"cpu_threads\":"+std::to_string(t.threads)+",\"memory_total_bytes\":"+std::to_string(t.total)+",\"memory_available_bytes\":"+std::to_string(t.available)+",\"model\":null,\"tokens_per_second\":null}";
+}
 static std::string local_resources(){
  struct sysinfo info{}; long cores=sysconf(_SC_NPROCESSORS_ONLN);
  if(sysinfo(&info)!=0||cores<1)return R"({"source":"linux_local","cpu_threads":null,"memory_total_bytes":null,"memory_available_bytes":null})";
@@ -28,14 +34,16 @@ int main(int argc,char**argv){
  int yes=1;setsockopt(s,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof yes);
  sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(port);a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
  if(bind(s,(sockaddr*)&a,sizeof a)||listen(s,16)){close(s);return 1;}
+ dashboard::Registry registry;
  for(;;){
+ registry.expire(dashboard::Clock::now());
  int c=accept(s,nullptr,nullptr);if(c<0){if(errno==EINTR)continue;return 1;}
  timeval t{2,0};setsockopt(c,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof t);setsockopt(c,SOL_SOCKET,SO_SNDTIMEO,&t,sizeof t);
  std::string req;char buf[1024];while(req.size()<8192&&req.find("\r\n\r\n")==std::string::npos){auto n=recv(c,buf,sizeof buf,0);if(n<=0)break;req.append(buf,n);}
  std::string body,type="application/json",status="200 OK";
  if(req.find("\r\n\r\n")==std::string::npos||req.size()>8192){status="400 Bad Request";body="{}";}
  else if(req.rfind("GET /api/health HTTP/",0)==0)body=R"({"status":"ok","cluster_connected":false})";
- else if(req.rfind("GET /api/overview HTTP/",0)==0)body=R"({"source":"unconnected","nodes":null,"model":null,"tokens_per_second":null})";
+ else if(req.rfind("GET /api/overview HTTP/",0)==0)body=overview(registry);
  else if(req.rfind("GET /api/local-resources HTTP/",0)==0)body=local_resources();
  else if(req.rfind("GET / HTTP/",0)==0){type="text/html; charset=utf-8";body=page.str();}
  else {status="404 Not Found";body="{}";}
