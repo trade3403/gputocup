@@ -19,6 +19,16 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <arpa/inet.h>
+static std::string json_string(const std::string& s){
+ std::string out="\"";const char* hex="0123456789abcdef";
+ for(unsigned char c:s){if(c=='"'||c=='\\'){out+='\\';out+=char(c);}else if(c<32||c>=127){out+="\\u00";out+=hex[c>>4];out+=hex[c&15];}else out+=char(c);}return out+"\"";
+}
+static std::string node_list(const dashboard::Registry& registry){
+ std::string out="{\"source\":\"verified_registry\",\"nodes\":[";bool first=true;
+ for(const auto& v:registry.snapshot(dashboard::Clock::now())){const auto& n=v.inventory;if(!first)out+=",";first=false;
+ out+="{\"id\":"+json_string(n.id)+",\"os\":"+json_string(n.os)+",\"online\":"+(v.online?"true":"false")+",\"last_seen_seconds\":"+std::to_string(v.age_seconds)+",\"cpu_threads\":"+std::to_string(n.threads)+",\"memory_total_bytes\":"+std::to_string(n.total)+",\"memory_available_bytes\":"+std::to_string(n.available)+"}";
+ }return out+"]}";
+}
 static std::string overview(const dashboard::Registry& registry){
  auto t=registry.totals(dashboard::Clock::now());
  if(!t.nodes)return R"({"source":"unconnected","nodes":null,"model":null,"tokens_per_second":null})";
@@ -98,6 +108,7 @@ int main(int argc,char**argv){
  std::string body,type="application/json",status="200 OK";
  if(req.find("\r\n\r\n")==std::string::npos||req.size()>8192){status="400 Bad Request";body="{}";}
  else if(req.rfind("GET /api/health HTTP/",0)==0)body=registry.totals(dashboard::Clock::now()).nodes?R"({"status":"ok","cluster_connected":true})":R"({"status":"ok","cluster_connected":false})";
+ else if(req.rfind("GET /api/nodes HTTP/",0)==0)body=node_list(registry);
  else if(req.rfind("GET /api/overview HTTP/",0)==0)body=overview(registry);
  else if(req.rfind("GET /api/local-resources HTTP/",0)==0)body=local_resources();
  else if(req.rfind("GET / HTTP/",0)==0){type="text/html; charset=utf-8";body=page.str();}
