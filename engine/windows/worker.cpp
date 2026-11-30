@@ -63,7 +63,7 @@ bool equal_mac(const std::array<unsigned char,32>& a,const std::array<unsigned c
 bool transfer(SOCKET fd,char* p,int len,bool sending){
  while(len>0){int n=sending?send(fd,p,len,0):recv(fd,p,len,0);if(n<=0)return false;p+=n;len-=n;}return true;
 }
-int authenticated_local(const char* host="127.0.0.1"){
+int authenticated_local(const char* host="127.0.0.1",bool report=false){
  char keybuf[65]{};DWORD n=GetEnvironmentVariableA("GPUCPU_TEST_KEY",keybuf,sizeof(keybuf));
  if(n!=64)return 13;
  std::string key(keybuf,n),a,b(32,'\0');SecureZeroMemory(keybuf,sizeof(keybuf));
@@ -77,7 +77,18 @@ int authenticated_local(const char* host="127.0.0.1"){
  setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
  std::array<unsigned char,32> proof{},expected{},reply{};
  if(connect(fd,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0&&transfer(fd,a.data(),32,true)&&transfer(fd,b.data(),32,false)&&transfer(fd,reinterpret_cast<char*>(reply.data()),32,false)&&hmac(key,"GPUCPU/1 server "+a+b,expected)&&equal_mac(reply,expected)&&hmac(key,"GPUCPU/1 worker "+a+b,proof)&&transfer(fd,reinterpret_cast<char*>(proof.data()),32,true)){
- char ack=0;if(transfer(fd,&ack,1,false)&&ack==1){std::cout<<"MUTUAL_AUTH_PASS\n";rc=0;}
+ char ack=0;if(transfer(fd,&ack,1,false)&&ack==1){
+ if(!report){std::cout<<"MUTUAL_AUTH_PASS\n";rc=0;}
+ else {
+ MEMORYSTATUSEX m{};m.dwLength=sizeof(m);SYSTEM_INFO si{};GetNativeSystemInfo(&si);
+ if(GlobalMemoryStatusEx(&m)){
+ std::string payload=std::to_string(si.dwNumberOfProcessors)+" "+std::to_string(m.ullTotalPhys)+" "+std::to_string(m.ullAvailPhys);
+ std::array<unsigned char,32> tag{},receipt{},want{};
+ unsigned char length=static_cast<unsigned char>(payload.size());
+ if(payload.size()<=128&&hmac(key,"GPUCPU/1 inventory "+a+b+payload,tag)&&transfer(fd,reinterpret_cast<char*>(&length),1,true)&&transfer(fd,payload.data(),int(payload.size()),true)&&transfer(fd,reinterpret_cast<char*>(tag.data()),32,true)&&transfer(fd,reinterpret_cast<char*>(receipt.data()),32,false)&&hmac(key,"GPUCPU/1 receipt "+a+b+payload,want)&&equal_mac(receipt,want)){std::cout<<"INVENTORY_PASS\n";rc=0;}
+ }
+ }
+ }
  }
  closesocket(fd);
  }
@@ -134,6 +145,7 @@ int main(int argc,char**argv){
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
+ if(argc==3&&std::string(argv[1])=="--inventory-test")return authenticated_local(argv[2],true);
  if(argc==3&&std::string(argv[1])=="--peer-test")return authenticated_local(argv[2]);
  if(argc==2&&std::string(argv[1])=="--mutual-test")return authenticated_local();
  if(argc==2&&std::string(argv[1])=="--auth-network-test")return auth_network_test();
