@@ -318,7 +318,9 @@ jobs:
           done
           test -n "$peer"
           export GPUCPU_NODE_0="$peer"
-          timeout 240 /tmp/mixed 1 12
+          ends=$(/tmp/mixed plan 4 8)
+          echo "planned ends=$ends"
+          timeout 240 /tmp/mixed 1 $ends
   mixed-windows:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
     runs-on: windows-2022
@@ -366,6 +368,31 @@ jobs:
             if (-not $peer) { throw 'Linux peer missing' }
             $env:GPUCPU_NODE_1 = $peer.TailscaleIPs | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
             Start-Sleep -Seconds 20
-            & .\Mixed.exe 0 12
+            $ends = ((& .\Mixed.exe plan 4 8) -join ' ').Trim() -split '\s+'
+            if ($LASTEXITCODE -or $ends.Count -ne 2) { throw 'Planning failed' }
+            Write-Host "planned ends=$ends"
+            & .\Mixed.exe 0 @ends
             if ($LASTEXITCODE) { throw 'Mixed inference failed' }
           } finally { & $ts logout }
+
+  memory-planner:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off engine/windows/qwen_mixed.cpp -o /tmp/mixed
+          python - <<'PY'
+          import subprocess
+          for caps in [(4,), (8,), (16,), (32,), (4,8), (8,4), (4,8,16), (4,8,16,32), (32,16,8,4)]:
+              ends=list(map(int,subprocess.check_output(['/tmp/mixed','plan',*map(str,caps)]).split()))
+              assert len(ends)==len(caps) and ends[-1]==24
+              prev=0
+              for i,(cap,end) in enumerate(zip(caps,ends)):
+                  assert end>prev
+                  layer=4*(2*896*896+2*2*64*896+3*896*4864+4*896+2*2*64)+2*2*64*64*4
+                  fixed=(151936*896*4 if i==0 else 0)+(256<<20)
+                  assert fixed+(end-prev)*layer <= cap*(1<<30)*3//4
+                  prev=end
+              print('caps=',caps,'ends=',ends)
+          PY
