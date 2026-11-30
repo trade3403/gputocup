@@ -12,3 +12,8 @@ rm -f /tmp/dashboard-health-$$
 curl -fsS "$url/api/overview" | grep -F '"nodes":null'
 curl -fsS "$url/" | grep -F 'Cluster overview'
 test "$(curl -s -o /dev/null -w '%{http_code}' "$url/missing")" = 404
+
+resources=$(curl -fsS "$url/api/local-resources")
+printf '%s\n' "$resources" | grep -E '"cpu_threads":[1-9][0-9]*'
+printf '%s\n' "$resources" | grep -E '"memory_total_bytes":[1-9][0-9]*'
+printf '%s\n' "$resources" | grep -E '"memory_available_bytes":[0-9]+'
