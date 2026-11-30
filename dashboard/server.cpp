@@ -9,7 +9,9 @@
 #include <sstream>
 #include <iostream>
 #include <sys/sysinfo.h>
-#include "registry.hpp"
+#include "auth_inventory.hpp"
+#include <poll.h>
+#include <arpa/inet.h>
 static std::string overview(const dashboard::Registry& registry){
  auto t=registry.totals(dashboard::Clock::now());
  if(!t.nodes)return R"({"source":"unconnected","nodes":null,"model":null,"tokens_per_second":null})";
@@ -35,14 +37,27 @@ int main(int argc,char**argv){
  sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(port);a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
  if(bind(s,(sockaddr*)&a,sizeof a)||listen(s,16)){close(s);return 1;}
  dashboard::Registry registry;
+ // Optional single enrolled peer, dedicated key; disabled by default.
+ int auth=-1;std::string key,id,os;
+ if(const char* k=std::getenv("GPUCPU_TEST_KEY")){
+  const char* i=std::getenv("GPUCPU_ENROLLED_ID");const char* o=std::getenv("GPUCPU_ENROLLED_OS");const char* ip=std::getenv("GPUCPU_INVENTORY_BIND");
+  if(std::string(k).size()!=64||!i||!*i||!o||(std::string(o)!="windows"&&std::string(o)!="linux")||!ip)return 2;
+  key=k;id=i;os=o;auth=socket(AF_INET,SOCK_STREAM,0);if(auth<0)return 1;
+  sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);
+  if(inet_pton(AF_INET,ip,&addr.sin_addr)!=1||bind(auth,(sockaddr*)&addr,sizeof addr)||listen(auth,8))return 1;
+ }
  for(;;){
  registry.expire(dashboard::Clock::now());
+ pollfd ready[2]={{s,POLLIN,0},{auth,POLLIN,0}};
+ if(poll(ready,2,1000)<0){if(errno==EINTR)continue;return 1;}
+ if(ready[1].revents&POLLIN){int peer=accept(auth,nullptr,nullptr);if(peer>=0){dashboard::inventory_session(peer,key,id,os,registry);close(peer);}}
+ if(!(ready[0].revents&POLLIN))continue;
  int c=accept(s,nullptr,nullptr);if(c<0){if(errno==EINTR)continue;return 1;}
  timeval t{2,0};setsockopt(c,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof t);setsockopt(c,SOL_SOCKET,SO_SNDTIMEO,&t,sizeof t);
  std::string req;char buf[1024];while(req.size()<8192&&req.find("\r\n\r\n")==std::string::npos){auto n=recv(c,buf,sizeof buf,0);if(n<=0)break;req.append(buf,n);}
  std::string body,type="application/json",status="200 OK";
  if(req.find("\r\n\r\n")==std::string::npos||req.size()>8192){status="400 Bad Request";body="{}";}
- else if(req.rfind("GET /api/health HTTP/",0)==0)body=R"({"status":"ok","cluster_connected":false})";
+ else if(req.rfind("GET /api/health HTTP/",0)==0)body=registry.totals(dashboard::Clock::now()).nodes?R"({"status":"ok","cluster_connected":true})":R"({"status":"ok","cluster_connected":false})";
  else if(req.rfind("GET /api/overview HTTP/",0)==0)body=overview(registry);
  else if(req.rfind("GET /api/local-resources HTTP/",0)==0)body=local_resources();
  else if(req.rfind("GET / HTTP/",0)==0){type="text/html; charset=utf-8";body=page.str();}
