@@ -231,3 +231,20 @@ jobs:
         run: |
           & .\QwenNative.exe native
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile cached scalar and AVX2 inference
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /DGPUCPU_NATIVE_ONLY engine\windows\qwen_cached.cpp /Fe:QwenCached.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 /DGPUCPU_NATIVE_ONLY engine\windows\qwen_cached.cpp /Fe:QwenAVX2.exe
+      - name: Compare cached scalar and AVX2 on same runner
+        shell: pwsh
+        run: |
+          & .\QwenCached.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -c "import torch; assert torch.backends.cpu.get_cpu_capability() in ('AVX2','AVX512'), 'AVX2 required'"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\QwenAVX2.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
