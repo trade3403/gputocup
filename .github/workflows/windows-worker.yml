@@ -124,6 +124,31 @@ jobs:
             if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Discovery worker timeout' }
             if ($p.ExitCode -ne 0) { throw 'Discovery failed' }
           } finally { $udp.Dispose() }
+      - name: Validate automatic discovery and authenticated task in one EXE
+        shell: pwsh
+        run: |
+          $env:GPUCPU_TEST_KEY = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+          $env:GPUCPU_INVENTORY = '1'
+          $env:GPUCPU_TASK = '1'
+          $udp = [Net.Sockets.UdpClient]::new(28832)
+          $p = Start-Process python -ArgumentList 'engine/windows/auth_reference.py' -PassThru -NoNewWindow
+          try {
+            Start-Sleep -Seconds 2
+            $w = Start-Process .\dist\GPUtoCPU.exe -ArgumentList '--join-once' -PassThru -NoNewWindow
+            $pending = $udp.ReceiveAsync()
+            if (-not $pending.Wait(5000)) { throw 'Discovery timeout' }
+            $req = $pending.Result
+            if ([Text.Encoding]::ASCII.GetString($req.Buffer) -ne 'GPUCPU_DISCOVER/1') { throw 'Bad discovery' }
+            $reply = [Text.Encoding]::ASCII.GetBytes('GPUCPU_OFFER/1')
+            [void]$udp.Send($reply,$reply.Length,$req.RemoteEndPoint)
+            if (-not $w.WaitForExit(15000)) { $w.Kill(); throw 'Join timeout' }
+            if ($w.ExitCode -ne 0) { throw 'Join failed' }
+            if (-not $p.WaitForExit(10000) -or $p.ExitCode -ne 0) { throw 'Coordinator failed' }
+          } finally {
+            $udp.Dispose()
+            if (-not $p.HasExited) { $p.Kill() }
+            Remove-Item Env:GPUCPU_TEST_KEY,Env:GPUCPU_INVENTORY,Env:GPUCPU_TASK
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: GPUtoCPU-windows-x64
