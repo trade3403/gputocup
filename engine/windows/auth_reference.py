@@ -24,6 +24,19 @@ def serve(conn, key):
     conn.sendall(b + proof(key, b"server", a, b))
     valid = hmac.compare_digest(read_exact(conn, 32), proof(key, b"worker", a, b))
     conn.sendall(bytes([int(valid)]))
+    if valid and os.environ.get("GPUCPU_INVENTORY") == "1":
+        length = read_exact(conn, 1)[0]
+        if not 1 <= length <= 128:
+            return False
+        payload = read_exact(conn, length)
+        tag = read_exact(conn, 32)
+        if not hmac.compare_digest(tag, proof(key, b"inventory", a, b + payload)):
+            return False
+        cpu, total, available = map(int, payload.decode("ascii").split())
+        if not (1 <= cpu <= 4096 and 0 < available <= total <= 2**60):
+            return False
+        print(f"INVENTORY cpu={cpu} total={total} available={available}", flush=True)
+        conn.sendall(proof(key, b"receipt", a, b + payload))
     return valid
 
 if __name__ == "__main__":
