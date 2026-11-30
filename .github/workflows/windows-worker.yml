@@ -248,3 +248,36 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\QwenAVX2.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install OpenBLAS static benchmark dependency
+        shell: pwsh
+        run: |
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openblas:x64-windows-static
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile FP32 backend comparison
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          set "BLAS=%VCPKG_INSTALLATION_ROOT%\installed\x64-windows-static"
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 /I"%BLAS%\include" engine\windows\qwen_cached.cpp /Fe:QwenCompare.exe /link /LIBPATH:"%BLAS%\lib" openblas.lib
+          if errorlevel 1 exit /b 1
+      - name: Compare FP32 backends on same runner
+        shell: pwsh
+        run: |
+          $scores = @{}
+          foreach ($mode in @('native','blas','hybrid')) {
+            $samples = @()
+            for ($i=0; $i -lt 3; $i++) {
+              $lines = & .\QwenCompare.exe $mode
+              if ($LASTEXITCODE -ne 0) { throw "FP32 validation failed: $mode" }
+              $lines | Write-Host
+              $summary = $lines | Where-Object { $_ -match 'matched_tokens=5 .*cached_decode_tokens_per_second=' }
+              if ($summary -notmatch 'cached_decode_tokens_per_second=([0-9.]+)') { throw 'Missing benchmark result' }
+              $samples += [double]$Matches[1]
+            }
+            $scores[$mode] = ($samples | Sort-Object)[1]
+          }
+          $scores.GetEnumerator() | Sort-Object Value -Descending | Format-Table
+          $winner = $scores.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1
+          Write-Host "W4.2 winner=$($winner.Key) median_tokens_per_second=$($winner.Value)"
