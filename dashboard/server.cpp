@@ -24,6 +24,18 @@ static std::string overview(const dashboard::Registry& registry){
  if(!t.nodes)return R"({"source":"unconnected","nodes":null,"model":null,"tokens_per_second":null})";
  return "{\"source\":\"verified_registry\",\"nodes\":"+std::to_string(t.nodes)+",\"cpu_threads\":"+std::to_string(t.threads)+",\"memory_total_bytes\":"+std::to_string(t.total)+",\"memory_available_bytes\":"+std::to_string(t.available)+",\"model\":null,\"tokens_per_second\":null}";
 }
+static bool websocket_snapshot(int fd,const std::string& req,const dashboard::Registry& registry){
+ const std::string header="Sec-WebSocket-Key: ";auto pos=req.find("\r\n"+header);if(pos==std::string::npos)return false;
+ pos+=2+header.size();auto end=req.find("\r\n",pos);if(end==std::string::npos||end-pos!=24||req.find("Sec-WebSocket-Version: 13\r\n")==std::string::npos)return false;
+ auto key=req.substr(pos,24)+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+ unsigned char digest[SHA_DIGEST_LENGTH],encoded[32];SHA1(reinterpret_cast<const unsigned char*>(key.data()),key.size(),digest);EVP_EncodeBlock(encoded,digest,sizeof digest);
+ std::string reply="HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+std::string(reinterpret_cast<char*>(encoded),28)+"\r\n\r\n";
+ if(!dashboard::io_exact(fd,reply.data(),reply.size(),true))return false;
+ auto body=overview(registry);std::string frame;frame+=char(0x81);
+ if(body.size()<126)frame+=char(body.size());else{frame+=char(126);frame+=char(body.size()>>8);frame+=char(body.size()&255);}
+ frame+=body;if(!dashboard::io_exact(fd,frame.data(),frame.size(),true))return false;
+ char close_frame[]={char(0x88),2,3,char(232)};return dashboard::io_exact(fd,close_frame,sizeof close_frame,true);
+}
 static std::string local_resources(){
  struct sysinfo info{}; long cores=sysconf(_SC_NPROCESSORS_ONLN);
  if(sysinfo(&info)!=0||cores<1)return R"({"source":"linux_local","cpu_threads":null,"memory_total_bytes":null,"memory_available_bytes":null})";
@@ -82,6 +94,7 @@ int main(int argc,char**argv){
  int c=accept(s,nullptr,nullptr);if(c<0){if(errno==EINTR)continue;std::_Exit(1);}
  timeval t{2,0};setsockopt(c,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof t);setsockopt(c,SOL_SOCKET,SO_SNDTIMEO,&t,sizeof t);
  std::string req;char buf[1024];while(req.size()<8192&&req.find("\r\n\r\n")==std::string::npos){auto n=recv(c,buf,sizeof buf,0);if(n<=0)break;req.append(buf,n);}
+ if(req.size()<=8192&&req.find("\r\n\r\n")!=std::string::npos&&req.rfind("GET /ws/overview HTTP/",0)==0){websocket_snapshot(c,req,registry);close(c);continue;}
  std::string body,type="application/json",status="200 OK";
  if(req.find("\r\n\r\n")==std::string::npos||req.size()>8192){status="400 Bad Request";body="{}";}
  else if(req.rfind("GET /api/health HTTP/",0)==0)body=registry.totals(dashboard::Clock::now()).nodes?R"({"status":"ok","cluster_connected":true})":R"({"status":"ok","cluster_connected":false})";
