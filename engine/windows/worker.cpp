@@ -3,6 +3,9 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #pragma comment(lib,"ws2_32.lib")
+#include <bcrypt.h>
+#pragma comment(lib,"bcrypt.lib")
+#include <array>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -41,6 +44,24 @@ int discover(bool local){
  }
  closesocket(fd);WSACleanup();return rc;
 }
+bool hmac(const std::string& key,const std::string& msg,std::array<unsigned char,32>& out){
+ BCRYPT_ALG_HANDLE alg=nullptr;BCRYPT_HASH_HANDLE hash=nullptr;
+ if(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,BCRYPT_ALG_HANDLE_HMAC_FLAG)<0)return false;
+ bool ok=BCryptCreateHash(alg,&hash,nullptr,0,reinterpret_cast<PUCHAR>(const_cast<char*>(key.data())),ULONG(key.size()),0)>=0;
+ if(ok)ok=BCryptHashData(hash,reinterpret_cast<PUCHAR>(const_cast<char*>(msg.data())),ULONG(msg.size()),0)>=0;
+ if(ok)ok=BCryptFinishHash(hash,out.data(),ULONG(out.size()),0)>=0;
+ if(hash)BCryptDestroyHash(hash);BCryptCloseAlgorithmProvider(alg,0);return ok;
+}
+int auth_test(){
+ std::array<unsigned char,32> mac{},changed{};
+ const std::string key(20,char(0x0b));
+ const std::string expected="b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7";
+ if(!hmac(key,"Hi There",mac)||!hmac(key,"Hi There!",changed))return 8;
+ const char* digits="0123456789abcdef";std::string hex;
+ for(auto b:mac){hex+=digits[b>>4];hex+=digits[b&15];}
+ if(hex!=expected||mac==changed)return 9;
+ std::cout<<"HMAC_SELF_TEST_PASS\n";return 0;
+}
 int main(int argc,char**argv){
  MEMORYSTATUSEX m{};m.dwLength=sizeof(m);if(!GlobalMemoryStatusEx(&m))return 1;
  SYSTEM_INFO s{};GetNativeSystemInfo(&s);
@@ -50,6 +71,7 @@ int main(int argc,char**argv){
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
+ if(argc==2&&std::string(argv[1])=="--auth-test")return auth_test();
  if(argc==2&&std::string(argv[1])=="--discover-test")return discover(true);
  if(argc==2&&std::string(argv[1])=="--discover")return discover(false);
  if(argc==2&&std::string(argv[1])=="--register-test")return register_local("GPUCPU/1 "+std::to_string(s.dwNumberOfProcessors)+" "+std::to_string(m.ullTotalPhys)+" "+std::to_string(m.ullAvailPhys)+"\n");
