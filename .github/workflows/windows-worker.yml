@@ -157,3 +157,71 @@ jobs:
           name: GPUtoCPU-windows-x64
           path: dist/GPUtoCPU.exe
           if-no-files-found: error
+
+  cross-linux:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: winprobe-linux-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Private authentication fixture
+        env:
+          TS_KEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          set -eu
+          export GPUCPU_TEST_BIND="$(tailscale ip -4)"
+          export GPUCPU_TEST_KEY="$(python -c 'import os,hmac; print(hmac.digest(os.environ["TS_KEY"].encode(),b"gpucpu-ci-auth-\x00${{ github.run_id }}-${{ github.run_attempt }}","sha256").hex().upper())')"
+          unset TS_KEY
+          python engine/windows/auth_reference.py
+  cross-windows:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc engine\windows\worker.cpp /Fe:GPUtoCPU.exe
+      - name: Install private test network
+        shell: pwsh
+        run: |
+          choco install tailscale -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Authenticate across runners
+        shell: pwsh
+        env:
+          TS_KEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          $ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
+          try {
+            & $ts up --auth-key=$env:TS_KEY --hostname=winprobe-win-${{ github.run_id }}-${{ github.run_attempt }}
+            if ($LASTEXITCODE -ne 0) { throw 'VPN login failed' }
+            $mac = [Security.Cryptography.HMACSHA256]::new([Text.Encoding]::ASCII.GetBytes($env:TS_KEY))
+            $env:GPUCPU_TEST_KEY = [Convert]::ToHexString($mac.ComputeHash([Text.Encoding]::ASCII.GetBytes("gpucpu-ci-auth-`0${{ github.run_id }}-${{ github.run_attempt }}")))
+            Remove-Item Env:TS_KEY
+            $peer = $null
+            for ($i=0; $i -lt 60; $i++) {
+              $status = & $ts status --json | ConvertFrom-Json
+              $peer = $status.Peer.PSObject.Properties.Value | Where-Object { $_.HostName -eq 'winprobe-linux-${{ github.run_id }}-${{ github.run_attempt }}' } | Select-Object -First 1
+              if ($peer) { break }
+              Start-Sleep -Seconds 3
+            }
+            if (-not $peer) { throw 'Linux peer not found' }
+            $ip = $peer.TailscaleIPs | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
+            & .\GPUtoCPU.exe --peer-test $ip
+            if ($LASTEXITCODE -ne 0) { throw 'Cross-runner authentication failed' }
+          } finally {
+            Remove-Item Env:GPUCPU_TEST_KEY -ErrorAction SilentlyContinue
+            & $ts logout
+          }
