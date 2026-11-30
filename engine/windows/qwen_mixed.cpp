@@ -1,6 +1,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #define GPUCPU_NATIVE_ONLY
 #define main local_cached_main
 #include "qwen_cached.cpp"
