@@ -452,6 +452,48 @@ jobs:
           CPP
           g++ -std=c++17 -O2 -I. /tmp/registered_plan_test.cpp -o /tmp/registered_plan_test
           /tmp/registered_plan_test
+          g++ -std=c++17 -O2 engine/windows/native_coordinator.cpp -lcrypto -o /tmp/native_coordinator
+          GPUCPU_TEST_KEY=$(printf '%064d' 0) GPUCPU_EXPECT_NODES=2 GPUCPU_PLAN_MODEL=1 /tmp/native_coordinator > /tmp/native-plan.log &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          python - <<'PY'
+          import socket,hmac,time
+          key=b'0'*64
+          def mac(role,a,b): return hmac.digest(key,b'GPUCPU/1 '+role+b' '+a+b,'sha256')
+          def read(s,n):
+              data=b''
+              while len(data)<n:
+                  chunk=s.recv(n-len(data))
+                  assert chunk
+                  data+=chunk
+              return data
+          for ip in ('127.0.0.2','127.0.0.3'):
+              for attempt in range(50):
+                  s=socket.socket()
+                  s.settimeout(5)
+                  s.bind((ip,0))
+                  try:
+                      s.connect(('127.0.0.1',28833))
+                      break
+                  except ConnectionRefusedError:
+                      s.close()
+                      time.sleep(.1)
+              else: raise RuntimeError('coordinator unavailable')
+              with s:
+                  a=b'a'*32
+                  s.sendall(a)
+                  b=read(s,32)
+                  assert read(s,32)==mac(b'server',a,b)
+                  s.sendall(mac(b'worker',a,b))
+                  assert read(s,1)==b'\x01'
+                  payload=b'8 8589934592 4294967296'
+                  s.sendall(bytes([len(payload)])+payload+mac(b'inventory',a,b+payload))
+                  assert read(s,32)==mac(b'receipt',a,b+payload)
+          PY
+          wait "$server"
+          cat /tmp/native-plan.log
+          grep -E '^ASSIGN 127.0.0.2 0 0 [0-9]+$' /tmp/native-plan.log
+          grep -E '^ASSIGN 127.0.0.3 1 [0-9]+ 24$' /tmp/native-plan.log
           python - <<'PY'
           import subprocess
           exe='/tmp/mixed'
