@@ -55,6 +55,21 @@ jobs:
             if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Worker timeout' }
             if ($p.ExitCode -ne 0) { throw 'Worker registration failed' }
           } finally { $listener.Stop() }
+      - name: Validate UDP discovery
+        shell: pwsh
+        run: |
+          $udp = [System.Net.Sockets.UdpClient]::new(28832)
+          try {
+            $p = Start-Process -FilePath .\dist\GPUtoCPU.exe -ArgumentList '--discover-test' -PassThru -NoNewWindow
+            $pending = $udp.ReceiveAsync()
+            if (-not $pending.Wait(5000)) { throw 'Discovery timeout' }
+            $request = $pending.Result
+            if ([Text.Encoding]::ASCII.GetString($request.Buffer) -ne 'GPUCPU_DISCOVER/1') { throw 'Invalid discovery query' }
+            $reply = [Text.Encoding]::ASCII.GetBytes('GPUCPU_OFFER/1')
+            [void]$udp.Send($reply,$reply.Length,$request.RemoteEndPoint)
+            if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Discovery worker timeout' }
+            if ($p.ExitCode -ne 0) { throw 'Discovery failed' }
+          } finally { $udp.Dispose() }
       - uses: actions/upload-artifact@v4
         with:
           name: GPUtoCPU-windows-x64
