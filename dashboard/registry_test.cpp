@@ -1,4 +1,4 @@
-#include "registry.hpp"
+#include "inventory_adapter.hpp"
 #include <iostream>
 int main(){
  using namespace dashboard;using namespace std::chrono;
@@ -11,5 +11,10 @@ int main(){
  if(r.record_verified({"a","linux",4,8*g,6*g},t))return 6;
  s=r.totals(t+seconds(15));if(s.nodes!=1||s.available!=5*g)return 7;
  r.expire(t+seconds(18));if(r.totals(t+seconds(18)).nodes)return 8;
+ Registry adapter;
+ if(!accept_verified_inventory(adapter,"enrolled-win","windows","8 17179869184 10737418240",t))return 9;
+ for(auto bad:{"8 100 101","8 100 50 extra","-8 100 50","8  100 50","4294967297 100 50","8 18446744073709551616 50"})if(accept_verified_inventory(adapter,"enrolled-win","windows",bad,t))return 10;
+ if(accept_verified_inventory(adapter,"","windows","8 100 50",t))return 11;
+ if(adapter.totals(t).total!=17179869184ULL)return 12;
  std::cout<<"registry tests passed\n";
 }
