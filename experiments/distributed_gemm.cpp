@@ -61,5 +61,30 @@ int main(int argc,char**argv){
  gather+=elapsed(g);
  }
  if(rank==0)std::cout<<"chain_layers="<<layers<<" serial_seconds="<<serial/3<<" resident_seconds="<<parallel/3<<" gather_seconds="<<gather/3<<" resident_speedup="<<serial/parallel<<" end_to_end_speedup="<<serial/(parallel+gather)<<" PASS\n";
+ // Head-parallel scaled dot-product attention, FP32, independent heads.
+ constexpr int H=8,S=512,D=64;
+ constexpr size_t HS=S*D, N=H*HS;
+ std::vector<float> q(N),k(N),val(N),out(N),oracle(N);
+ for(size_t i=0;i<N;++i){q[i]=std::sin(float(i)*.017f);k[i]=std::cos(float(i)*.013f);val[i]=std::sin(float(i)*.023f);}
+ auto attention=[&](int first,int last,float* dst){
+ std::vector<float> scores(S*S);
+ for(int h=first;h<last;++h){
+ cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasTrans,S,S,D,1/std::sqrt(float(D)),q.data()+h*HS,D,k.data()+h*HS,D,0,scores.data(),S);
+ for(int row=0;row<S;++row){float* p=scores.data()+row*S;float m=*std::max_element(p,p+S),sum=0;for(int j=0;j<S;++j){p[j]=std::exp(p[j]-m);sum+=p[j];}for(int j=0;j<S;++j)p[j]/=sum;}
+ cblas_sgemm(CblasRowMajor,CblasNoTrans,CblasNoTrans,S,D,S,1,scores.data(),S,val.data()+h*HS,D,0,dst+h*HS,D);
+ }};
+ attention(rank*H/2,(rank+1)*H/2,out.data());
+ double att_serial=0,att_parallel=0,att_gather=0;
+ for(int trial=0;trial<3;++trial){
+ if(rank==0){auto t=Clock::now();attention(0,H,oracle.data());att_serial+=elapsed(t);}
+ char token=1;auto t=Clock::now();if(rank==0)transfer(fd,&token,1,true);else transfer(fd,&token,1,false);
+ attention(rank*H/2,(rank+1)*H/2,out.data());
+ if(rank==0)transfer(fd,&token,1,false);else transfer(fd,&token,1,true);
+ att_parallel+=elapsed(t);auto g=Clock::now();
+ transfer(fd,out.data()+N/2,N/2*sizeof(float),rank==1);
+ att_gather+=elapsed(g);
+ if(rank==0)for(size_t i=0;i<N;++i)if(!std::isfinite(out[i])||std::abs(out[i]-oracle[i])>1e-5+1e-4*std::abs(oracle[i]))return 6;
+ }
+ if(rank==0)std::cout<<"attention_heads="<<H<<" sequence="<<S<<" serial_seconds="<<att_serial/3<<" resident_seconds="<<att_parallel/3<<" gather_seconds="<<att_gather/3<<" resident_speedup="<<att_serial/att_parallel<<" end_to_end_speedup="<<att_serial/(att_parallel+att_gather)<<" PASS\n";
  close(fd);if(listener>=0)close(listener);
 }
