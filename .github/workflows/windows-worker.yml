@@ -452,6 +452,29 @@ jobs:
           CPP
           g++ -std=c++17 -O2 -I. /tmp/registered_plan_test.cpp -o /tmp/registered_plan_test
           /tmp/registered_plan_test
+          cat > /tmp/model_cache_test.cpp <<'CPP'
+          #include "engine/windows/model_cache.hpp"
+          #include <openssl/sha.h>
+          #include <cassert>
+          #include <iostream>
+          int main(){
+            using namespace cpu_native;
+            auto root=fs::temp_directory_path()/"gpucpu-cache-ci";
+            fs::remove_all(root);
+            std::string payload(150000,'x');unsigned char expected[32];
+            SHA256(reinterpret_cast<const unsigned char*>(payload.data()),payload.size(),expected);
+            auto verify=[&](const fs::path& p){std::ifstream in(p,std::ios::binary);std::string s((std::istreambuf_iterator<char>(in)),{});unsigned char hash[32];SHA256(reinterpret_cast<const unsigned char*>(s.data()),s.size(),hash);return std::equal(hash,hash+32,expected);};
+            auto receive=[](char* p,size_t n){std::fill_n(p,n,'x');return true;};
+            assert(cache_weight(root,"model.bin",payload.size(),receive,verify));
+            assert(!cache_weight(root,"model.bin",payload.size(),receive,verify));
+            bool rejected=false;try{cache_weight(root,"bad.bin",payload.size(),[](char* p,size_t n){std::fill_n(p,n,'y');return true;},verify);}catch(const std::runtime_error&){rejected=true;}
+            assert(rejected&&!fs::exists(root/"bad.bin")&&!fs::exists(root/"bad.bin.partial"));
+            rejected=false;try{cache_weight(root,"../bad",1,receive,verify);}catch(const std::invalid_argument&){rejected=true;}assert(rejected);
+            fs::remove_all(root);std::cout<<"MODEL_CACHE_PASS"<<std::endl;
+          }
+          CPP
+          g++ -std=c++17 -O2 -I. /tmp/model_cache_test.cpp -lcrypto -o /tmp/model_cache_test
+          /tmp/model_cache_test
           g++ -std=c++17 -O2 engine/windows/native_coordinator.cpp -lcrypto -o /tmp/native_coordinator
           GPUCPU_TEST_KEY=$(printf '%064d' 0) GPUCPU_EXPECT_NODES=2 GPUCPU_PLAN_MODEL=1 /tmp/native_coordinator > /tmp/native-plan.log &
           server=$!
