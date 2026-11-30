@@ -101,6 +101,21 @@ jobs:
             if (-not $p.WaitForExit(5000)) { $p.Kill(); throw 'Worker timeout' }
             if ($p.ExitCode -ne 0) { throw 'Authentication failed' }
           } finally { $listener.Stop() }
+      - name: Validate portable Linux protocol reference
+        shell: pwsh
+        run: |
+          $env:GPUCPU_TEST_KEY = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+          $p = Start-Process python -ArgumentList 'engine/windows/auth_reference.py' -PassThru -NoNewWindow
+          try {
+            Start-Sleep -Seconds 2
+            & .\dist\GPUtoCPU.exe --mutual-test
+            if ($LASTEXITCODE -ne 0) { throw 'Reference authentication failed' }
+            if (-not $p.WaitForExit(10000)) { throw 'Reference timeout' }
+            if ($p.ExitCode -ne 0) { throw 'Reference rejected worker' }
+          } finally {
+            if (-not $p.HasExited) { $p.Kill() }
+            Remove-Item Env:GPUCPU_TEST_KEY
+          }
       - name: Validate local registration
         shell: pwsh
         run: |
