@@ -1,0 +1,60 @@
+#define GPUCPU_NATIVE_ONLY
+#define main local_cached_main
+#include "qwen_cached.cpp"
+#undef main
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#pragma comment(lib,"ws2_32.lib")
+using Sock=SOCKET;
+using socklen_t=int;
+constexpr Sock bad=INVALID_SOCKET;
+inline void close_socket(Sock s){closesocket(s);}
+#else
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <unistd.h>
+#include <netinet/tcp.h>
+using Sock=int;
+constexpr Sock bad=-1;
+inline void close_socket(Sock s){close(s);}
+#endif
+#include <cstdlib>
+#include <cstring>
+void transfer(Sock fd,void* ptr,size_t n,bool send_data){auto p=static_cast<char*>(ptr);while(n){int k=send_data?send(fd,p,int(n),0):recv(fd,p,int(n),0);if(k<=0)throw std::runtime_error("socket transfer");p+=k;n-=size_t(k);}}
+void timeout(Sock fd){int yes=1;setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&yes),sizeof(yes));
+#ifdef _WIN32
+DWORD tv=60000;
+#else
+timeval tv{60,0};
+#endif
+if(setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&tv),sizeof(tv))||setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&tv),sizeof(tv)))throw std::runtime_error("timeout");}
+void put(Sock fd,uint32_t v){v=htonl(v);transfer(fd,&v,4,true);}
+uint32_t get(Sock fd){uint32_t v;transfer(fd,&v,4,false);return ntohl(v);}
+bool fused(){const char* m=std::getenv("PIPELINE_MODE");return m&&std::string(m)=="fused";}
+void frame(Sock fd,uint32_t step,uint32_t t,const float* data,size_t n){
+ if(!fused()){put(fd,step);if(t)put(fd,t);transfer(fd,const_cast<float*>(data),n*4,true);return;}
+ size_t header=t?8:4;std::vector<char> buf(header+n*4);uint32_t v=htonl(step);std::memcpy(buf.data(),&v,4);if(t){v=htonl(t);std::memcpy(buf.data()+4,&v,4);}std::memcpy(buf.data()+header,data,n*4);transfer(fd,buf.data(),buf.size(),true);
+}
+
+// Remote addresses must be on an externally authenticated private VPN.
+const char* endpoint(int port){static std::string key;key="GPUCPU_NODE_"+std::to_string(port-28800);const char* v=std::getenv(key.c_str());return v?v:"127.0.0.1";}
+void address(sockaddr_in& a,int port){a.sin_family=AF_INET;a.sin_port=htons(port);if(inet_pton(AF_INET,endpoint(port),&a.sin_addr)!=1||a.sin_addr.s_addr==htonl(INADDR_ANY))throw std::runtime_error("explicit IPv4 required");if((ntohl(a.sin_addr.s_addr)>>24)!=127){const char* v=std::getenv("GPUCPU_AUTHENTICATED_VPN");if(!v||std::string(v)!="1")throw std::runtime_error("remote requires authenticated VPN");}}
+Sock dial(int port){Sock fd=socket(AF_INET,SOCK_STREAM,0);if(fd==bad)throw std::runtime_error("socket");sockaddr_in a{};address(a,port);sockaddr_in local{};address(local,28800+port-28800-1);local.sin_port=0;if(bind(fd,reinterpret_cast<sockaddr*>(&local),sizeof(local)))throw std::runtime_error("source bind");if(connect(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a)))throw std::runtime_error("connect");timeout(fd);return fd;}
+Sock listen_local(int port){Sock fd=socket(AF_INET,SOCK_STREAM,0);if(fd==bad)throw std::runtime_error("socket");int yes=1;setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,reinterpret_cast<const char*>(&yes),sizeof(yes));sockaddr_in a{};address(a,port);if(bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a))||listen(fd,1))throw std::runtime_error("listen");return fd;}
+
+int main(int argc,char** argv){
+
+#ifdef _WIN32
+ WSADATA ws{};if(WSAStartup(MAKEWORD(2,2),&ws))return 2;
+#endif
+ configure_blas_threads(1);
+ if(argc!=3)return 2;size_t rank=std::stoul(argv[1]);size_t split=std::stoul(argv[2]);if(rank>1||!split||split>=L)return 2;std::vector<size_t> ends{split,L};
+ size_t vocab;double theta,eps;std::ifstream c("results/qwen/config.txt");if(!(c>>vocab>>theta>>eps)||vocab!=151936)return 2;
+ std::vector<Layer> layers;for(size_t i=rank?ends[rank-1]:0;i<ends[rank];++i)layers.emplace_back(i);std::vector<Cache> caches(layers.size());
+ auto run=[&](V x,size_t t){for(size_t i=0;i<layers.size();++i)x=block(std::move(x),layers[i],t,theta,eps,Backend::strict,caches[i]);return x;};
+ Sock fd=rank==0?dial(28801):bad;
+ if(rank){Sock listener=listen_local(28800+rank);std::cout<<"ready"<<std::endl;sockaddr_in peer{};socklen_t len=sizeof(peer);Sock up=accept(listener,reinterpret_cast<sockaddr*>(&peer),&len);close_socket(listener);in_addr expected{};if(up==bad||inet_pton(AF_INET,endpoint(28800+rank-1),&expected)!=1||peer.sin_addr.s_addr!=expected.s_addr)return 3;timeout(up);for(uint32_t step=0;step<5;++step){if(get(up)!=step)return 3;size_t t=get(up);if(!t||t>64||(step&&t!=1))return 3;V x(t*D);transfer(up,x.data(),x.size()*4,false);x=run(std::move(x),t);if(fd!=bad){frame(fd,step,t,x.data(),x.size());if(get(fd)!=step)return 3;transfer(fd,x.data()+(t-1)*D,D*4,false);}frame(up,step,0,x.data()+(t-1)*D,D);}close_socket(up);}
+ else{auto emb=read("model.embed_tokens.weight",vocab*D),norm=read("model.norm.weight",D);std::ifstream f("results/qwen/tokens.txt");std::vector<int> ids;int id;while(f>>id){if(id<0||size_t(id)>=vocab)return 2;ids.push_back(id);}if(ids.size()<=5||ids.size()>64)return 2;size_t prompt=ids.size()-5;double total=0,maxerr=0;size_t bytes=0;for(uint32_t step=0;step<5;++step){size_t t=step?1:prompt,offset=step?prompt+step-1:0;auto start=std::chrono::steady_clock::now();V x(t*D);for(size_t i=0;i<t;++i)std::copy_n(emb.data()+size_t(ids[offset+i])*D,D,x.data()+i*D);x=run(std::move(x),t);frame(fd,step,t,x.data(),x.size());if(get(fd)!=step)return 3;V last(D);transfer(fd,last.data(),D*4,false);bytes+=12+(t+1)*D*4;last=rms(last,norm,eps);auto y=mm(last,emb,1,D,vocab,Backend::strict);double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();if(step)total+=sec;auto ref=read("ref"+std::to_string(step),vocab);for(size_t i=0;i<vocab;++i){double e=std::abs(double(y[i])-ref[i]);maxerr=std::max(maxerr,e);if(!std::isfinite(y[i])||e>0.03+0.001*std::abs(ref[i]))return 1;}if(int(std::max_element(y.begin(),y.end())-y.begin())!=ids[prompt+step])return 3;std::cout<<"step="<<step<<" seconds="<<sec<<std::endl;}std::cout<<"matched_tokens=5 max_abs="<<maxerr<<" cached_decode_tokens_per_second="<<4/total<<" wire_application_bytes="<<bytes<<std::endl;}if(fd!=bad)close_socket(fd);
+}
