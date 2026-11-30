@@ -11,6 +11,9 @@
 #include <sys/sysinfo.h>
 #include "auth_inventory.hpp"
 #include <poll.h>
+#include "enrollment.hpp"
+#include <sys/stat.h>
+#include <fcntl.h>
 #include <arpa/inet.h>
 static std::string overview(const dashboard::Registry& registry){
  auto t=registry.totals(dashboard::Clock::now());
@@ -38,7 +41,18 @@ int main(int argc,char**argv){
  if(bind(s,(sockaddr*)&a,sizeof a)||listen(s,16)){close(s);return 1;}
  dashboard::Registry registry;
  // Optional single enrolled peer, dedicated key; disabled by default.
- int auth=-1;std::string key,id,os;
+ int auth=-1;std::string key,id,os;std::vector<dashboard::Enrollment> enrolled;
+ if(const char* file=std::getenv("GPUCPU_ENROLLMENT_FILE")){
+  if(std::getenv("GPUCPU_TEST_KEY"))return 2;
+  int fd=open(file,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);struct stat st{};
+  if(fd<0||fstat(fd,&st)||!S_ISREG(st.st_mode)||st.st_uid!=geteuid()||(st.st_mode&077)||st.st_size>524288)return 2;
+  std::string data;char chunk[4096];ssize_t n;while((n=read(fd,chunk,sizeof chunk))>0){data.append(chunk,n);if(data.size()>524288)return 2;}close(fd);if(n<0)return 2;
+  std::istringstream rows(data);if(!dashboard::parse_enrollments(rows,enrolled))return 2;
+  const char* ip=std::getenv("GPUCPU_INVENTORY_BIND");if(!ip)return 2;
+  auth=socket(AF_INET,SOCK_STREAM,0);if(auth<0)return 1;
+  sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);
+  if(inet_pton(AF_INET,ip,&addr.sin_addr)!=1||bind(auth,(sockaddr*)&addr,sizeof addr)||listen(auth,16))return 1;
+ }
  if(const char* k=std::getenv("GPUCPU_TEST_KEY")){
   const char* i=std::getenv("GPUCPU_ENROLLED_ID");const char* o=std::getenv("GPUCPU_ENROLLED_OS");const char* ip=std::getenv("GPUCPU_INVENTORY_BIND");
   if(std::string(k).size()!=64||!i||!*i||!o||(std::string(o)!="windows"&&std::string(o)!="linux")||!ip)return 2;
@@ -50,7 +64,7 @@ int main(int argc,char**argv){
  registry.expire(dashboard::Clock::now());
  pollfd ready[2]={{s,POLLIN,0},{auth,POLLIN,0}};
  if(poll(ready,2,1000)<0){if(errno==EINTR)continue;return 1;}
- if(ready[1].revents&POLLIN){int peer=accept(auth,nullptr,nullptr);if(peer>=0){dashboard::inventory_session(peer,key,id,os,registry);close(peer);}}
+ if(ready[1].revents&POLLIN){sockaddr_in remote{};socklen_t size=sizeof remote;int peer=accept(auth,(sockaddr*)&remote,&size);if(peer>=0){if(enrolled.empty())dashboard::inventory_session(peer,key,id,os,registry);else{char ip[INET_ADDRSTRLEN]{};if(inet_ntop(AF_INET,&remote.sin_addr,ip,sizeof ip)){auto e=dashboard::enrolled_peer(enrolled,ip);if(e)dashboard::inventory_session(peer,e->key,e->id,e->os,registry);}}close(peer);}}
  if(!(ready[0].revents&POLLIN))continue;
  int c=accept(s,nullptr,nullptr);if(c<0){if(errno==EINTR)continue;return 1;}
  timeval t{2,0};setsockopt(c,SOL_SOCKET,SO_RCVTIMEO,&t,sizeof t);setsockopt(c,SOL_SOCKET,SO_SNDTIMEO,&t,sizeof t);
