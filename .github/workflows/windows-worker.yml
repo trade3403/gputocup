@@ -1,4 +1,5 @@
 name: Windows native worker
+# W5.3 acceptance: retrigger Windows workflow after reference readiness fix.
 on:
   push:
     branches: [dev/windows-worker]
