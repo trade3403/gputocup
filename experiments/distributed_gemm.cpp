@@ -33,8 +33,11 @@ int main(int argc,char**argv){
  double baseline=0;
  if(rank==0){auto t=Clock::now();for(int i=0;i<3;++i)gemm(n,a.data(),ref.data());baseline=elapsed(t)/3;}
  double total=0,compute=0;
- for(int i=0;i<3;++i){char token=1;if(rank==0)transfer(fd,&token,1,true);else transfer(fd,&token,1,false);
- auto t=Clock::now();gemm(n/2,a.data()+rank*half,c.data()+rank*half);compute+=elapsed(t);
+ // Keep row shards resident during repeated independent row-local GEMMs.
+ double resident=0; for(int trial=0;trial<3;++trial){char token=1; auto t=Clock::now(); if(rank==0)transfer(fd,&token,1,true);else transfer(fd,&token,1,false); for(int k=0;k<16;++k)gemm(n/2,a.data()+rank*half,c.data()+rank*half); if(rank==0)transfer(fd,&token,1,false);else transfer(fd,&token,1,true); resident+=elapsed(t);}
+ if(rank==0)std::cout<<"resident_batch_seconds="<<resident/3<<" resident_speedup="<<16*baseline/(resident/3)<<" (excludes final gather)\n";
+ for(int i=0;i<3;++i){char token=1;auto t=Clock::now();if(rank==0)transfer(fd,&token,1,true);else transfer(fd,&token,1,false);
+ auto ct=Clock::now();gemm(n/2,a.data()+rank*half,c.data()+rank*half);compute+=elapsed(ct);
  if(rank==0)transfer(fd,c.data()+half,half*sizeof(float),false);else transfer(fd,c.data()+half,half*sizeof(float),true);
  total+=elapsed(t);}
  std::cout<<"rank="<<rank<<" compute_seconds="<<compute/3<<" round_seconds="<<total/3<<"\n";
