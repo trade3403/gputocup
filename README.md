@@ -18,6 +18,14 @@
 | R09 | 真实 LAN 与模型性能测试 | 待验证 |
 | R10 | 固化性能基线、部署及回归流程 | 待验证 |
 
+### A4 Windows Worker 接入状态（2026-12-01，尚非真机验收）
+
+- **正式开发**：[PR #55](https://github.com/trade3403/gputocup/pull/55) / `dev/windows-worker`，阶段性修复 [`87367fc`](https://github.com/trade3403/gputocup/commit/87367fc48b9e60eaaf012a66590b01d573333acf)。该版本针对跨节点启动竞态加入重试，Windows 增加 CPU SSE4.2/AVX2/FMA3 检测和网络监听诊断；正式 EXE 使用通用 x64 指令编译，**不强制 AVX2**，仍执行 FP32。
+- **Windows 单 EXE 构建**：[CI 46565151468](https://github.com/trade3403/gputocup/actions/runs/46565151468) 构建成功，包含模型推理入口；[GPUtoCPU-windows-x64 下载（GitHub artifact，有保留期限）](https://github.com/trade3403/gputocup/actions/runs/46565151468/artifacts/15447727055)。此结果仅证明托管 Windows 环境编译和本地自测成功，未在 PC04 i7-860 或 PC05 E5-2680 v3 上执行。
+- **最新全流程验收**：[Windows CI 46565159668](https://github.com/trade3403/gputocup/actions/runs/46565159668) / [Qwen CI 46565159675](https://github.com/trade3403/gputocup/actions/runs/46565159675)，2026-12-01 提交时仍在运行。上一次完整自动接入 [46561589564](https://github.com/trade3403/gputocup/actions/runs/46561589564) 失败：Windows 控制认证/跨节点启动与 Linux 侧连接报错；发现、库存签名、分片清单与权重传输已有成功日志，不代表 FP32 自动推理验收通过。
+- **接口版本**：控制协议 `GPUCPU/1`；UDP `28832`（发现）、TCP `28833`（HMAC 认证、内存上报、签名分配与权重分发）、TCP `28800+rank`（FP32 激活流水线）。Windows 运行 `GPUtoCPU.exe --self-test`；在已授权且已配置的私有网络上，`--auto-join-model` 自动发现，或 `--auto-model <主控IPv4>` 显式连接；受控测试用 `GPUCPU_TEST_KEY` 提供 64 字符注册密钥，禁止提交密钥入库。推理数据通道目前依赖外部私有网络的访问控制，**仅凭环境变量声明并不构成认证**；公网和未授权 LAN 不允许暴露端口。
+- **部署边界**：Linux 真机先使用 PR #54 的已固定底仓及后端自测，不将云端 Python CI 夹具称为正式 Linux Worker。A4 自动模型接入、断线恢复/心跳、旧 CPU 和五节点真实运行均尚待验证。R05–R10 保持原计划，所有实际 tok/s、RSS、RTT、链路耗时须来自物理 Runner 日志，不能引用云端数值冒充真机性能。
+
 ### 部署与测试执行规范
 
 - Linux 候选底仓：PR #54、`dev/native-model-acceptance`，固定 commit `e77678421db19f4865ce512de83d0518d2118785`；该版本关联的十项云 CI 已通过，但不等于物理 LAN 验收。Windows 候选为 PR #55，部署前核对最新源码和 CI。
