@@ -41,7 +41,39 @@ inline void strict_packed16_sse2(MatmulShape s,const float* a,const float* w,flo
         if(i<s.m)packed16_sse2_rows<1>(s,a,b,c,i,j);
     }
 }
+#ifdef GPUCPU_V95_FMA
+// Feature checks are in the baseline TU. The candidate object alone is
+// compiled for AVX2/FMA. No FMA instruction executes on unsupported hardware.
+inline bool v95_fma_available(){
+    if(!runtime_avx_available())return false;
+#ifdef _MSC_VER
+    int r[4]{};__cpuid(r,0);if(r[0]<7)return false;
+    __cpuid(r,1);if(!(r[2]&(1<<12)))return false;
+    __cpuidex(r,7,0);return (r[1]&(1<<5))!=0;
+#else
+    return __builtin_cpu_supports("avx2")&&__builtin_cpu_supports("fma");
+#endif
+}
+enum class PackedKernel { strict, fma, prefetch };
+inline PackedKernel v95_kernel(){
+    static const auto choice=[]{
+        const char* p=std::getenv("GPUCPU_V95_KERNEL");std::string s=p?p:"strict";
+        if(s=="strict")return PackedKernel::strict;
+        if((s=="fma"||s=="prefetch")&&runtime_isa()==RuntimeIsa::avx&&v95_fma_available())
+            return s=="fma"?PackedKernel::fma:PackedKernel::prefetch;
+        if(s=="auto")return runtime_isa()==RuntimeIsa::avx&&v95_fma_available()?PackedKernel::fma:PackedKernel::strict;
+        throw std::invalid_argument("V95 kernel unavailable or invalid");
+    }();return choice;
+}
+inline const char* v95_kernel_name(){
+    switch(v95_kernel()){case PackedKernel::fma:return "fma";case PackedKernel::prefetch:return "prefetch";default:return "strict";}
+}
+void v95_packed16_fma(MatmulShape s,const float* a,const float* w,float* c,size_t begin,size_t end,bool prefetch);
+#endif
 inline void strict_packed16_slice(MatmulShape s,const float* a,const float* w,float* c,size_t begin,size_t end){
+#ifdef GPUCPU_V95_FMA
+    if(v95_kernel()!=PackedKernel::strict){v95_packed16_fma(s,a,w,c,begin,end,v95_kernel()==PackedKernel::prefetch);return;}
+#endif
     if(runtime_isa()==RuntimeIsa::avx)strict_packed16_avx(s,a,w,c,begin,end);
     else strict_packed16_sse2(s,a,w,c,begin,end);
 }

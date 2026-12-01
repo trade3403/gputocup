@@ -30,6 +30,22 @@ constexpr size_t D=896,H=14,K=2,A=64,F=4864,L=24;
 V read(const std::string& n,size_t count){V x(count);std::ifstream f("results/qwen/"+n+".bin",std::ios::binary);if(!f.read(reinterpret_cast<char*>(x.data()),count*4)||f.peek()!=EOF)throw std::runtime_error(n);return x;}
 // Explicitly selected by the standalone native model entry point only.
 static bool use_packed16=false;
+#ifdef GPUCPU_V95_FMA
+static bool v95_fuse(){
+    static const bool enabled=[]{
+        const char* p=std::getenv("GPUCPU_V95_FUSE");std::string s=p?p:"0";
+        if(s!="0"&&s!="1")throw std::invalid_argument("V95 fusion flag");
+        return s=="1";
+    }();
+    return use_packed16&&enabled;
+}
+static void append_projection(V& first,V& next){
+    first.insert(first.end(),next.begin(),next.end());V().swap(next);
+}
+static void v95_log(){
+    std::cout<<"V95_KERNEL="<<v95_kernel_name()<<" V95_FUSE="<<v95_fuse()<<" V95_AVX2_FMA="<<v95_fma_available()<<std::endl;
+}
+#endif
 V read_matrix(const std::string& name,size_t n,size_t k){
     V x=read(name,n*k);
 #if defined(GPUCPU_NATIVE_ONLY) && defined(GPUCPU_RUNTIME_SIMD)
@@ -51,12 +67,43 @@ void copy_embedding(const V& emb,size_t id,float* out){
     std::copy_n(emb.data()+id*D,D,out);
 }
 V rms(const V& x,const V& w,double eps){V y(x.size());for(size_t i=0;i<x.size();i+=D){double ss=0;for(size_t j=0;j<D;++j)ss+=double(x[i+j])*x[i+j];float a=1/std::sqrt(ss/D+eps);for(size_t j=0;j<D;++j)y[i+j]=x[i+j]*a*w[j];}return y;}
-struct Layer{V in,post,q,k,v,o,qb,kb,vb,g,u,down;Layer(size_t i,bool load_ffn=true){auto p="model.layers."+std::to_string(i)+".";in=read(p+"input_layernorm.weight",D);post=read(p+"post_attention_layernorm.weight",D);q=read_matrix(p+"self_attn.q_proj.weight",D,D);k=read_matrix(p+"self_attn.k_proj.weight",K*A,D);v=read_matrix(p+"self_attn.v_proj.weight",K*A,D);o=read_matrix(p+"self_attn.o_proj.weight",D,D);qb=read(p+"self_attn.q_proj.bias",D);kb=read(p+"self_attn.k_proj.bias",K*A);vb=read(p+"self_attn.v_proj.bias",K*A);if(load_ffn){g=read_matrix(p+"mlp.gate_proj.weight",F,D);u=read_matrix(p+"mlp.up_proj.weight",F,D);down=read_matrix(p+"mlp.down_proj.weight",D,F);}}};
+struct Layer{V in,post,q,k,v,o,qb,kb,vb,g,u,down;Layer(size_t i,bool load_ffn=true){auto p="model.layers."+std::to_string(i)+".";in=read(p+"input_layernorm.weight",D);post=read(p+"post_attention_layernorm.weight",D);q=read_matrix(p+"self_attn.q_proj.weight",D,D);k=read_matrix(p+"self_attn.k_proj.weight",K*A,D);v=read_matrix(p+"self_attn.v_proj.weight",K*A,D);o=read_matrix(p+"self_attn.o_proj.weight",D,D);qb=read(p+"self_attn.q_proj.bias",D);kb=read(p+"self_attn.k_proj.bias",K*A);vb=read(p+"self_attn.v_proj.bias",K*A);if(load_ffn){g=read_matrix(p+"mlp.gate_proj.weight",F,D);u=read_matrix(p+"mlp.up_proj.weight",F,D);down=read_matrix(p+"mlp.down_proj.weight",D,F);}
+#ifdef GPUCPU_V95_FMA
+if(v95_fuse()){
+    // Concatenating whole packed16 blocks preserves layout and precision;
+    // no permanent duplicate model weights. Temporary vector growth at load.
+    q.reserve((D+2*K*A)*D);append_projection(q,k);append_projection(q,v);
+    if(load_ffn){g.reserve(2*F*D);append_projection(g,u);}
+}
+#endif
+}};
+
 void bias(V& x,const V& b){for(size_t i=0;i<x.size();++i)x[i]+=b[i%b.size()];}
 void rope(V& x,size_t t,size_t heads,double theta,size_t offset){for(size_t i=0;i<t;++i)for(size_t h=0;h<heads;++h)for(size_t j=0;j<A/2;++j){double a=(i+offset)/std::pow(theta,double(2*j)/A);float c=std::cos(a),s=std::sin(a);size_t z=(i*heads+h)*A+j;float u=x[z],v=x[z+A/2];x[z]=u*c-v*s;x[z+A/2]=v*c+u*s;}}
 struct Cache{V k,v;};
-V attention_block(V x,const Layer& l,size_t t,double theta,double eps,Backend b,Cache& cache){auto n=rms(x,l.in,eps);auto q=mm(n,l.q,t,D,D,b),k=mm(n,l.k,t,D,K*A,b),v=mm(n,l.v,t,D,K*A,b);bias(q,l.qb);bias(k,l.kb);bias(v,l.vb);size_t old=cache.k.size()/(K*A);rope(q,t,H,theta,old);rope(k,t,K,theta,old);cache.k.insert(cache.k.end(),k.begin(),k.end());cache.v.insert(cache.v.end(),v.begin(),v.end());V ctx(t*D),score(old+t);for(size_t i=0;i<t;++i)for(size_t h=0;h<H;++h){size_t kh=h/(H/K);float mx=-INFINITY;for(size_t j=0;j<=old+i;++j){float a=0;for(size_t z=0;z<A;++z)a+=q[(i*H+h)*A+z]*cache.k[(j*K+kh)*A+z];score[j]=a/8;mx=std::max(mx,score[j]);}double sum=0;for(size_t j=0;j<=old+i;++j){score[j]=std::exp(score[j]-mx);sum+=score[j];}for(size_t z=0;z<A;++z){float a=0;for(size_t j=0;j<=old+i;++j)a+=float(score[j]/sum)*cache.v[(j*K+kh)*A+z];ctx[(i*H+h)*A+z]=a;}}auto y=mm(ctx,l.o,t,D,D,b);for(size_t i=0;i<x.size();++i)x[i]+=y[i];return x;}
-V block(V x,const Layer& l,size_t t,double theta,double eps,Backend b,Cache& cache){x=attention_block(std::move(x),l,t,theta,eps,b,cache);auto n=rms(x,l.post,eps);auto g=mm(n,l.g,t,D,F,b),u=mm(n,l.u,t,D,F,b);for(size_t i=0;i<g.size();++i)g[i]=g[i]/(1+std::exp(-g[i]))*u[i];auto y=mm(g,l.down,t,F,D,b);for(size_t i=0;i<x.size();++i)x[i]+=y[i];return x;}
+V attention_block(V x,const Layer& l,size_t t,double theta,double eps,Backend b,Cache& cache){auto n=rms(x,l.in,eps);V q,k,v;
+#ifdef GPUCPU_V95_FMA
+if(v95_fuse()){
+    auto joined=mm(n,l.q,t,D,D+2*K*A,b);q.resize(t*D);k.resize(t*K*A);v.resize(t*K*A);
+    for(size_t r=0;r<t;++r){
+        auto p=joined.data()+r*(D+2*K*A);
+        std::copy_n(p,D,q.data()+r*D);std::copy_n(p+D,K*A,k.data()+r*K*A);std::copy_n(p+D+K*A,K*A,v.data()+r*K*A);
+    }
+}else
+#endif
+{q=mm(n,l.q,t,D,D,b);k=mm(n,l.k,t,D,K*A,b);v=mm(n,l.v,t,D,K*A,b);}
+bias(q,l.qb);bias(k,l.kb);bias(v,l.vb);size_t old=cache.k.size()/(K*A);rope(q,t,H,theta,old);rope(k,t,K,theta,old);cache.k.insert(cache.k.end(),k.begin(),k.end());cache.v.insert(cache.v.end(),v.begin(),v.end());V ctx(t*D),score(old+t);for(size_t i=0;i<t;++i)for(size_t h=0;h<H;++h){size_t kh=h/(H/K);float mx=-INFINITY;for(size_t j=0;j<=old+i;++j){float a=0;for(size_t z=0;z<A;++z)a+=q[(i*H+h)*A+z]*cache.k[(j*K+kh)*A+z];score[j]=a/8;mx=std::max(mx,score[j]);}double sum=0;for(size_t j=0;j<=old+i;++j){score[j]=std::exp(score[j]-mx);sum+=score[j];}for(size_t z=0;z<A;++z){float a=0;for(size_t j=0;j<=old+i;++j)a+=float(score[j]/sum)*cache.v[(j*K+kh)*A+z];ctx[(i*H+h)*A+z]=a;}}auto y=mm(ctx,l.o,t,D,D,b);for(size_t i=0;i<x.size();++i)x[i]+=y[i];return x;}
+V block(V x,const Layer& l,size_t t,double theta,double eps,Backend b,Cache& cache){x=attention_block(std::move(x),l,t,theta,eps,b,cache);auto n=rms(x,l.post,eps);V g;
+#ifdef GPUCPU_V95_FMA
+if(v95_fuse()){
+    auto joined=mm(n,l.g,t,D,2*F,b);g.resize(t*F);
+    for(size_t r=0;r<t;++r)for(size_t i=0;i<F;++i){
+        float gate=joined[r*2*F+i];g[r*F+i]=gate/(1+std::exp(-gate))*joined[r*2*F+F+i];
+    }
+}else
+#endif
+{g=mm(n,l.g,t,D,F,b);auto u=mm(n,l.u,t,D,F,b);for(size_t i=0;i<g.size();++i)g[i]=g[i]/(1+std::exp(-g[i]))*u[i];}
+auto y=mm(g,l.down,t,F,D,b);for(size_t i=0;i<x.size();++i)x[i]+=y[i];return x;}
 
 int main(int argc,char** argv){std::string mode=argc>1?argv[1]:"native";if(mode!="native"&&mode!="blas"&&mode!="hybrid")return 2;
 #ifdef GPUCPU_NATIVE_ONLY
@@ -71,6 +118,9 @@ const char* layout_env=std::getenv("GPUCPU_FP32_LAYOUT");
 std::string layout=layout_env?layout_env:"row";
 if(layout!="row"&&layout!="packed16")return 2;
 use_packed16=(layout=="packed16");
+#ifdef GPUCPU_V95_FMA
+v95_log();
+#endif
 if(use_packed16&&(runtime_isa()==RuntimeIsa::legacy||mode!="native"))return 2;
 std::cout<<"V83_LAYOUT="<<layout<<" V83_ISA="<<runtime_isa_name()<<std::endl;
 #endif

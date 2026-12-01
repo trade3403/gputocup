@@ -134,6 +134,9 @@ int serve(){
 int client(bool split){
     if(runtime_isa()==RuntimeIsa::legacy)throw std::runtime_error("packed requires SIMD");
     use_packed16=true;configure_blas_threads(1);
+#ifdef GPUCPU_V95_FMA
+    v95_log();
+#endif
     std::cout<<"FP32_NATIVE_THREADS="<<native_fp32_pool().threads()<<" V85_MODE="<<(split?"split":"local")<<std::endl;
     size_t vocab;double theta,eps;std::ifstream c("results/qwen/config.txt");
     if(!(c>>vocab>>theta>>eps)||vocab!=VOCAB)return 2;
