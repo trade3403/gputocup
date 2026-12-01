@@ -847,3 +847,8 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - D1.5c accepted CI 46677017655: native 1.5B FP32 hybrid 9.113453172 tok/s, 16.91% above the tested llama.cpp 18-layer hybrid configuration (different output placement), median prefill .2823268s, 129/129 matched outputs, max absolute logit error .0000536441803. CPU prefix dominates internal timing. No asynchronous overlap demonstrated.
 - D1.5d long test source `41a2f4433ac3b0860b46956cfa7294fef4d9c578`, private CI 46678157545 in_progress; CPU/llama hybrid/native 1024 decode with cumulative 256/512/1024 checkpoints, FP32 full-logit validation. Context capacity 4096, actual sequence 1056. Results pending.
+
+### D1.6/D1.7 revised expansion policy
+- 1.5B long CI 46678157545 build passed, process startup/cleanup failed before results; retry 46679094511 in_progress. No 1.5B migration.
+- User-provided local 3B/7B original weights (reported SHA256-verified) will be reused after 1.5B acceptance. No repeated weight download; verify exact files and current resource capacity in CI. All new model storage, conversion, caches and temporaries on designated model SSD.
+- Native path: preserve original BF16 compact storage, exact on-demand FP32 expansion, bounded tiles/mapped weights, FP32 computation/activations/KV, no extra quantization or TF32. Compare single-node and distributed execution with fair strict FP32 llama.cpp baselines; account for expansion, memory, device transfers and disk. Any required baseline FP32 conversion remains isolated to model SSD. No measured 3B/7B results yet.
