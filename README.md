@@ -763,3 +763,7 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - V8.3 [真机 CI 46602099139](https://github.com/trade3403/gputocup-lab/actions/runs/46602099139) 2/2通过。PC01 row/packed16 6.00999/5.75557 tok/s；PC05 13.2863/14.3784 tok/s，首步0.0991185/0.0809781s。FP32 5/5，误差不变。单次结果，按机器保留候选，不统一替换。
 - V8.4 [源码 74cfb0d](https://github.com/trade3403/gputocup/commit/74cfb0d3e0ebb949505cfcf1e29987c9c03e68ff)，相同模型、FP32、PC01四线程/PC05十二线程自主内核与OpenBLAS SGEMV/SGEMM真机比较，Windows固定官方0.3.30 x64校验包，不安装组件；Linux已装库，记录版本。保持原默认路径，OpenBLAS允许不同FP32累加顺序但必须参考5/5且max_abs<=0.001。[真机提交](https://github.com/trade3403/gputocup-lab/commit/be84ecb052cb2949ca907bbd6f9b77f10572615e)，[CI 46602877336](https://github.com/trade3403/gputocup-lab/actions/runs/46602877336) completed。性能待验收。
+
+
+- V8.4 [真机 CI 46602985925](https://github.com/trade3403/gputocup-lab/actions/runs/46602985925) 2/2成功（修复工作流语法后）。PC01 native/OpenBLAS 6.06443/7.41805 tok/s，PC05 14.5862/13.3679 tok/s；PC05自主算法领先9.11%，5/5 FP32参考通过。固定模型与线程数单次对照，不代表普遍领先。
+- V8.5 [源码 5aed8bc](https://github.com/trade3403/gputocup/commit/5aed8bc00856795ad21e9b0d0ceaeeeb89c248bb)，两台真机并行词表输出，PC05完整模型及本地词表前缀，PC01计算尾部，SSH loopback 传输隐藏向量和局部argmax/参考误差，合并验证完整词表贪心输出。仅贪心实验，未支持完整概率分布/通用张量并行，保留单机路径。[真机提交](https://github.com/trade3403/gputocup-lab/commit/f5d45dbb7c60215d12b6283d3077f4a7b1a6bef7)，[CI 46604084689](https://github.com/trade3403/gputocup-lab/actions/runs/46604084689) in_progress。性能待验收。
