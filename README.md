@@ -767,3 +767,7 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - V8.4 [真机 CI 46602985925](https://github.com/trade3403/gputocup-lab/actions/runs/46602985925) 2/2成功（修复工作流语法后）。PC01 native/OpenBLAS 6.06443/7.41805 tok/s，PC05 14.5862/13.3679 tok/s；PC05自主算法领先9.11%，5/5 FP32参考通过。固定模型与线程数单次对照，不代表普遍领先。
 - V8.5 [源码 5aed8bc](https://github.com/trade3403/gputocup/commit/5aed8bc00856795ad21e9b0d0ceaeeeb89c248bb)，两台真机并行词表输出，PC05完整模型及本地词表前缀，PC01计算尾部，SSH loopback 传输隐藏向量和局部argmax/参考误差，合并验证完整词表贪心输出。仅贪心实验，未支持完整概率分布/通用张量并行，保留单机路径。[真机提交](https://github.com/trade3403/gputocup-lab/commit/f5d45dbb7c60215d12b6283d3077f4a7b1a6bef7)，[CI 46604084689](https://github.com/trade3403/gputocup-lab/actions/runs/46604084689) in_progress。性能待验收。
+
+
+- V8.5 [真机 CI 46604084689](https://github.com/trade3403/gputocup-lab/actions/runs/46604084689) 2/2成功，PC05单机中位13.5319 tok/s，PC01+PC05并行词表中位15.0605 tok/s（+11.30%），三对实测均加速，FP32参考5/5，应用通信18040字节/5步。仅贪心词表输出并行，非全模型张量并行。
+- V8.6 [源码 ce4448a](https://github.com/trade3403/gputocup/commit/ce4448a31c6aace225629df89b73041f4d4dbc45)，原生FP32 3x3卷积、空间分块、SIMD及多线程，显式临时空间2MiB预算。PC01/PC05真机SDXL代表形状合成算子对照，未加载SDXL真实权重或生成整图。[真机提交](https://github.com/trade3403/gputocup-lab/commit/df0cfa48e7220643c1e3091354199e23ac771b90)，[CI 46604911792](https://github.com/trade3403/gputocup-lab/actions/runs/46604911792) in_progress。完整图片生成仍待后续集成验收。
