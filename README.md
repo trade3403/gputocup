@@ -26,6 +26,8 @@
 - **接口版本**：控制协议 `GPUCPU/1`；UDP `28832`（发现）、TCP `28833`（HMAC 认证、内存上报、签名分配与权重分发）、TCP `28800+rank`（FP32 激活流水线）。Windows 运行 `GPUtoCPU.exe --self-test`；在已授权且已配置的私有网络上，`--auto-join-model` 自动发现，或 `--auto-model <主控IPv4>` 显式连接；受控测试用 `GPUCPU_TEST_KEY` 提供 64 字符注册密钥，禁止提交密钥入库。推理数据通道目前依赖外部私有网络的访问控制，**仅凭环境变量声明并不构成认证**；公网和未授权 LAN 不允许暴露端口。
 - **部署边界**：Linux 真机先使用 PR #54 的已固定底仓及后端自测，不将云端 Python CI 夹具称为正式 Linux Worker。A4 自动模型接入、断线恢复/心跳、旧 CPU 和五节点真实运行均尚待验证。R05–R10 保持原计划，所有实际 tok/s、RSS、RTT、链路耗时须来自物理 Runner 日志，不能引用云端数值冒充真机性能。
 
+- **A4 后续修复**（2026-12-01）：[CI 46565159668](https://github.com/trade3403/gputocup/actions/runs/46565159668) 已确认跨平台认证、手工分片推理、Windows EXE 及内存规划通过；自动接入双端失败，Linux 等待签名 START 超时（300 秒），日志仅记录 rank 0 权重准备完成。修复 [`a96d5d7`](https://github.com/trade3403/gputocup/commit/a96d5d7dd34b081134e1fec4ffa6c3d8974cb0d6)：控制 TCP_NODELAY、逐文件确认日志、20 分钟有界模型分发等待、Windows CRT 环境变量更新及显式地址监听；测试注册密钥按 run 派生，非公开固定值。[联合验收 46567310062](https://github.com/trade3403/gputocup/actions/runs/46567310062)、[构建 46567302362](https://github.com/trade3403/gputocup/actions/runs/46567302362)、[Qwen 46567310137](https://github.com/trade3403/gputocup/actions/runs/46567310137) 正在运行，未宣称自动接入修复通过。R05–R10 仍按原计划，不以云端结果代替真机结果。
+
 ### 部署与测试执行规范
 
 - Linux 候选底仓：PR #54、`dev/native-model-acceptance`，固定 commit `e77678421db19f4865ce512de83d0518d2118785`；该版本关联的十项云 CI 已通过，但不等于物理 LAN 验收。Windows 候选为 PR #55，部署前核对最新源码和 CI。
