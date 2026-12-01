@@ -38,6 +38,8 @@
 
 - **R05 进度实测**（2026-12-01）：[`827afc1` CI 46569138814](https://github.com/trade3403/gputocup/actions/runs/46569138814) 原生 Linux C++ Worker 与 Windows 自动模型接入成功；FP32 参考 token 5/5、max_abs=0.000103951、4.6912 tok/s、50,236 bytes 推理通信，Windows 实际下载 1,371,939,351 bytes，Linux 端真实资源上报及缓存复用通过；独立 [Qwen 46569138846](https://github.com/trade3403/gputocup/actions/runs/46569138846) 成功，联合 CI 其余 qwen-native Job 本次查询尚未完成。私有真机 [R05a 46570129808](https://github.com/trade3403/gputocup-lab/actions/runs/46570129808) 两台 Linux 各通过 36 个正式后端/本地分片用例，第三台因缺少 libopenblas-pthread-dev 未执行；未通过 R05 联合验收。先由管理员安装缺失依赖，再运行既有真机 CI，核实认证网络配置后推进原生 Worker 注册及计算。不得公开物理地址或把云端速度记为真机结果。
 
+- **R05 云端与 R05a 真机后端验收更新**：[`827afc1` 联合 CI 46569138814](https://github.com/trade3403/gputocup/actions/runs/46569138814) 已全部 9/9 成功；[构建 CI 46569130834](https://github.com/trade3403/gputocup/actions/runs/46569130834) 2/2 执行项通过、7 项按条件跳过；[Qwen CI 46569138846](https://github.com/trade3403/gputocup/actions/runs/46569138846) 成功。[最新 Windows x64 EXE](https://github.com/trade3403/gputocup/actions/runs/46569130834/artifacts/15450095027)。真机私有仓库 [R05a 46570129808](https://github.com/trade3403/gputocup-lab/actions/runs/46570129808) 最新重试已通过，三台 Linux 各完成 36 项原生后端/本地分片测试（共 108 项），此前缺依赖问题不再阻塞该项验收。下一步在私有部署线验证三台正式 Linux C++ Worker 注册、连接及计算；R05 完整验收尚未完成，不提前标记 R06/R07 通过。
+
 ### 部署与测试执行规范
 
 - Linux 候选底仓：PR #54、`dev/native-model-acceptance`，固定 commit `e77678421db19f4865ce512de83d0518d2118785`；该版本关联的十项云 CI 已通过，但不等于物理 LAN 验收。Windows 候选为 PR #55，部署前核对最新源码和 CI。
