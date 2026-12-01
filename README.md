@@ -827,3 +827,10 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - V9.7 [CI 46624563473](https://github.com/trade3403/gputocup-lab/actions/runs/46624563473) 2/2成功；单机/词表/末1/2/4层混合中位13.684/14.6998/14.3427/13.8509/13.3752 tok/s，参考5/5。双请求串行/双机独立并行端到端7.874488465/3.928598079秒，含模型加载和进程开销，非在线吞吐。单请求选head，双请求选data2。
 - V9.8 [源码 3fa3c93](https://github.com/trade3403/gputocup/commit/3fa3c9390d4fd5bae2886a8fdd8a0616a947d741)，可选Windows/Linux Worker参考fixture入口与词表传输故障本地回退，原入口保留。[构建提交 dab69a0](https://github.com/trade3403/gputocup-lab/commit/dab69a090f157ecae8b7ff2cc431017b0ec63d21)，[CI 46627061484](https://github.com/trade3403/gputocup-lab/actions/runs/46627061484) Windows/Linux构建回归运行中。完整真机测试脚本提交被安全检查拦截，尚未运行真机性能与断线恢复验收，不替换部署，不进入V9.9。
+
+## D 线：GPU / CPU 异构引擎与低显存大模型（2026-12-01）
+
+- **0.5B 已通过**：[CI 46636144339](https://github.com/trade3403/gputocup-lab/actions/runs/46636144339)（3/3）；Qwen2.5-0.5B-Instruct，完整 FP32，RTX 3060 Laptop，短序列/128/256 Token 自研 124.40/111.47/89.06 tok/s，固定版本 llama.cpp CUDA 76.77/77.32/56.94 tok/s。三次中位数，完整 logits/Token 校验通过。仅限本轮硬件、模型和基准配置，不代表所有模型性能。0.5B 不再新增重复优化任务；既有 [46641410802](https://github.com/trade3403/gputocup-lab/actions/runs/46641410802) 继续完成已提交的长序列测试。
+- **当前 D1.5a**：先盘点五机实际可用内存、磁盘及已知模型缓存；仅准备 Qwen2.5-1.5B-Instruct。源码 [f804e19](https://github.com/trade3403/gputocup/commit/f804e197b3fcff9a28c64119b45c54190c314e27)，真机工作流 [04e9b66](https://github.com/trade3403/gputocup-lab/commit/04e9b66c4c54f4874045467f6902578a41af19bb)，[CI 46643923464](https://github.com/trade3403/gputocup-lab/actions/runs/46643923464) 提交时排队。优先复用已校验原始权重，按实际空间选择存储节点，断点续传、官方 SHA256 校验、流式无损扩展至 FP32、通用 GGUF 索引和分块全张量验收。尚未取得实际盘点、下载或推理结果。
+- **后续**：1.5B、3B 优先单机低显存运行，7B 按实际容量采用内存映射、分块加载或多机分片。研究 GPU 权重常驻、CPU 卸载、张量/层分片、异步预加载、真正计算重叠及自动路径选择；完整 FP32、不使用 TF32/量化。与固定 llama.cpp 按相同硬件、模型、精度、上下文和生成长度对照，一次热身三次正式测试取中位数。记录速度、首 Token 延迟、显存/内存/磁盘、计算/传输/同步耗时及数值正确性。实际千兆网络升级后重新验证多机；不影响其他研发线，不删除其模型数据。每轮查实际 CI 日志，失败先修复，通过后推进。详细硬件信息及资源路径仅保留于私有真机研发文档。
+
