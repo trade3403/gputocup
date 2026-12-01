@@ -78,12 +78,6 @@ Sock listen_local(int port){
  int yes=1;setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,reinterpret_cast<const char*>(&yes),sizeof(yes));
  sockaddr_in a{};address(a,port);int rc=bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a));
 #ifdef _WIN32
- if(rc){int err=WSAGetLastError();const char* auth=std::getenv("GPUCPU_AUTHENTICATED_VPN");
-  if(err==WSAEADDRNOTAVAIL&&auth&&std::string(auth)=="1"){
-   std::cerr<<"VPN interface address unavailable; binding wildcard, checking peer IPv4"<<std::endl;
-   a.sin_addr.s_addr=htonl(INADDR_ANY);rc=bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a));
-  }
- }
  if(rc){auto err=WSAGetLastError();close_socket(fd);throw std::runtime_error("listen bind port="+std::to_string(port)+" WSA="+std::to_string(err));}
  if(listen(fd,1)){auto err=WSAGetLastError();close_socket(fd);throw std::runtime_error("listen start WSA="+std::to_string(err));}
 #else

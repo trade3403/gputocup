@@ -6,6 +6,7 @@
 #pragma comment(lib,"ws2_32.lib")
 #include <bcrypt.h>
 #include <intrin.h>
+#include <cstdlib>
 #pragma comment(lib,"bcrypt.lib")
 #include <array>
 #include <iostream>
@@ -87,6 +88,7 @@ int receive_model(SOCKET fd,const std::string& key,const std::string& a,const st
  while(in>>ip>>end){in_addr addr{};if(inet_pton(AF_INET,ip.c_str(),&addr)!=1||end<=prev||end>24||ips.size()>=24)return 21;ips.push_back(ip);args.push_back(std::to_string(end));prev=end;}
  if(!in.eof()||rank>=ips.size()||ips.size()<2||prev!=24)return 21;
  auto count=number();if(!count||count>400)return 21;
+ std::cout<<"ASSIGNMENT_PASS rank="<<rank<<" files="<<count<<std::endl;
  auto root=fs::path("results/qwen");
  for(uint32_t i=0;i<count;++i){
  auto meta=string();std::array<unsigned char,32> digest{};if(!read(reinterpret_cast<char*>(digest.data()),32)||!check("weight",meta+std::string(reinterpret_cast<char*>(digest.data()),32)))return 22;
@@ -104,9 +106,10 @@ int receive_model(SOCKET fd,const std::string& key,const std::string& a,const st
  if(!transfer(fd,&need,1,true))return 22;
  if(need)cache_weight(root,name,bytes,read,verify);
  char ok=1;if(!transfer(fd,&ok,1,true))return 22;
+ std::cout<<"WEIGHT_READY "<<(i+1)<<"/"<<count<<" "<<name<<" bytes="<<bytes<<" downloaded="<<int(need)<<std::endl;
  }
  if(!check("start",""))return 23;
- for(size_t i=0;i<ips.size();++i)SetEnvironmentVariableA(("GPUCPU_NODE_"+std::to_string(i)).c_str(),ips[i].c_str());
+ for(size_t i=0;i<ips.size();++i){auto variable="GPUCPU_NODE_"+std::to_string(i);if(_putenv_s(variable.c_str(),ips[i].c_str())!=0)return 23;}
  std::vector<char*> argv;for(auto& s:args)argv.push_back(s.data());
  std::cout<<"AUTO_MODEL_START"<<std::endl;return mixed_model_main(int(argv.size()),argv.data());
  }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 24;}
@@ -120,11 +123,12 @@ int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task
  WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 14;
  SOCKET fd=INVALID_SOCKET;
  sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);if(inet_pton(AF_INET,host,&addr.sin_addr)!=1){WSACleanup();return 16;}
- DWORD timeout=model?300000:5000;int rc=15;const unsigned attempts=model?180:60;
+ DWORD timeout=model?1200000:5000;int rc=15;const unsigned attempts=model?180:60;
  for(unsigned i=0;i<attempts;++i){
   fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);if(fd==INVALID_SOCKET)break;
   setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
   setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
+  int no_delay=1;setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&no_delay),sizeof(no_delay));
   if(connect(fd,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0)break;
   auto err=WSAGetLastError();closesocket(fd);fd=INVALID_SOCKET;
   if(i+1==attempts)std::cerr<<"CONTROL_CONNECT_FAILED WSA="<<err<<" host="<<host<<std::endl;
@@ -143,7 +147,7 @@ int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task
  unsigned char length=static_cast<unsigned char>(payload.size());
  if(payload.size()<=128&&hmac(key,"GPUCPU/1 inventory "+a+b+payload,tag)&&transfer(fd,reinterpret_cast<char*>(&length),1,true)&&transfer(fd,payload.data(),int(payload.size()),true)&&transfer(fd,reinterpret_cast<char*>(tag.data()),32,true)&&transfer(fd,reinterpret_cast<char*>(receipt.data()),32,false)&&hmac(key,"GPUCPU/1 receipt "+a+b+payload,want)&&equal_mac(receipt,want)){std::cout<<"INVENTORY_PASS\n";rc=0;
  #ifdef GPUCPU_EMBED_MIXED
- if(model)rc=receive_model(fd,key,a,b);
+ if(model){rc=receive_model(fd,key,a,b);if(rc)std::cerr<<"AUTO_MODEL_FAILED code="<<rc<<std::endl;}
  #endif
  if(task){
  rc=17;

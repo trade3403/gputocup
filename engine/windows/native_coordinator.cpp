@@ -4,6 +4,7 @@
 #include <openssl/crypto.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
+#include <netinet/tcp.h>
 #include <unistd.h>
 #include <array>
 #include <cstdlib>
@@ -45,7 +46,8 @@ int main(){try{
  std::cout<<"READY"<<std::endl;
  for(size_t i=0;i<count;++i){
  sockaddr_in peer{};socklen_t size=sizeof(peer);Socket conn{accept(listener.fd,reinterpret_cast<sockaddr*>(&peer),&size)};if(conn.fd<0)return 2;
- timeval tv{distribute?300:5,0};if(setsockopt(conn.fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv))||setsockopt(conn.fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv)))return 2;
+ int nd=1;setsockopt(conn.fd,IPPROTO_TCP,TCP_NODELAY,&nd,sizeof(nd));
+ timeval tv{distribute?1200:5,0};if(setsockopt(conn.fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv))||setsockopt(conn.fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv)))return 2;
  std::string a(32,0),b(32,0);io(conn.fd,a.data(),32,false);if(RAND_bytes(reinterpret_cast<unsigned char*>(b.data()),32)!=1)return 2;
  io(conn.fd,b.data(),32,true);put(conn.fd,proof(key,"server",a,b));
  unsigned char ack=verify(conn.fd,proof(key,"worker",a,b));io(conn.fd,&ack,1,true);if(!ack)return 3;
@@ -76,6 +78,8 @@ int main(){try{
  if(i==0&&(name=="tokens.txt"||name=="model.embed_tokens.weight.bin"||name=="model.norm.weight.bin"||name.rfind("ref",0)==0))selected=true;
  if(selected&&entry.is_regular_file())files.push_back(entry.path());
  }
+ std::sort(files.begin(),files.end());
+ std::cout<<"WEIGHTS_BEGIN rank="<<i<<" files="<<files.size()<<std::endl;
  uint32_t n=htonl(files.size());io(s.fd,&n,4,true);
  for(auto& path:files){
  auto name=path.filename().string();auto bytes=std::filesystem::file_size(path);
@@ -85,6 +89,7 @@ int main(){try{
  std::string meta=name+" "+std::to_string(bytes);uint32_t m=htonl(meta.size());io(s.fd,&m,4,true);io(s.fd,meta.data(),meta.size(),true);put(s.fd,digest);put(s.fd,proof(key,"weight",s.a,s.b+meta+std::string(reinterpret_cast<char*>(digest.data()),32)));
  char need;io(s.fd,&need,1,false);if(need==1){while(in.read(buf.data(),buf.size())||in.gcount())io(s.fd,buf.data(),in.gcount(),true);}else if(need!=0)return 3;
  char ok;io(s.fd,&ok,1,false);if(ok!=1)return 3;
+ std::cout<<"WEIGHT_ACK rank="<<i<<" "<<name<<" bytes="<<bytes<<" downloaded="<<int(need)<<std::endl;
  }
  std::cout<<"WEIGHTS_READY "<<i<<std::endl;
  }

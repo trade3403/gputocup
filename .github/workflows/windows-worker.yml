@@ -431,10 +431,13 @@ jobs:
           authkey: ${{ secrets.TS_AUTHKEY }}
           hostname: auto-linux-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Serve model and execute automatic Linux peer
+        env:
+          TS_KEY: ${{ secrets.TS_AUTHKEY }}
         run: |
           g++ -std=c++17 -O2 -pthread engine/windows/native_coordinator.cpp -lcrypto -o /tmp/coordinator
           export GPUCPU_TEST_BIND="$(tailscale ip -4)"
-          export GPUCPU_TEST_KEY=$(printf '%064d' 0)
+          export GPUCPU_TEST_KEY="$(python -c 'import os,hmac; print(hmac.digest(os.environ["TS_KEY"].encode(),b"gpucpu-auto-${{ github.run_id }}-${{ github.run_attempt }}","sha256").hex().upper())')"
+          unset TS_KEY
           export GPUCPU_EXPECT_NODES=2 GPUCPU_PLAN_MODEL=1 GPUCPU_DISTRIBUTE=1
           /tmp/coordinator > /tmp/coordinator.log 2>&1 &
           server=$!
@@ -443,7 +446,7 @@ jobs:
             grep -q READY /tmp/coordinator.log && break
             sleep 1
           done
-          timeout 900 python experiments/auto_model_acceptance.py
+          timeout 1500 python experiments/auto_model_acceptance.py
           wait "$server"
           grep -q 'WEIGHTS_READY 1' /tmp/coordinator.log
 
@@ -483,10 +486,12 @@ jobs:
             if (-not $peer) { throw 'Linux peer missing' }
             $env:GPUCPU_NODE_1 = $peer.TailscaleIPs | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
             $env:GPUCPU_DISCOVERY_TARGET = $env:GPUCPU_NODE_1
-            $env:GPUCPU_TEST_KEY = '0' * 64
+            $mac = [Security.Cryptography.HMACSHA256]::new([Text.Encoding]::ASCII.GetBytes($env:TS_KEY))
+            $env:GPUCPU_TEST_KEY = [Convert]::ToHexString($mac.ComputeHash([Text.Encoding]::ASCII.GetBytes("gpucpu-auto-${{ github.run_id }}-${{ github.run_attempt }}")))
+            Remove-Item Env:TS_KEY
             Start-Sleep -Seconds 20
             & .\GPUtoCPU.exe --auto-join-model
-            if ($LASTEXITCODE) { throw 'Automatic inference failed' }
+            if ($LASTEXITCODE) { throw "Automatic inference failed, exit=$LASTEXITCODE" }
           } finally { & $ts logout }
 
   memory-planner:

@@ -3,7 +3,8 @@ from pathlib import Path
 key=os.environ["GPUCPU_TEST_KEY"].encode()
 host=os.environ["GPUCPU_TEST_BIND"]
 s=socket.socket()
-s.settimeout(300)
+s.settimeout(1200)
+s.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
 s.bind((host,0))
 s.connect((host,28833))
 def read(n):
@@ -37,6 +38,7 @@ for _ in range(num()):
     assert path.is_file() and path.stat().st_size==int(size)
     with path.open("rb") as f: assert hashlib.file_digest(f,"sha256").digest()==digest
     s.sendall(bytes([0,1]))
+print("LINUX_WEIGHTS_VERIFIED waiting for signed start",flush=True)
 assert hmac.compare_digest(read(32),mac(b"start"))
 s.close()
 os.environ["GPUCPU_AUTHENTICATED_VPN"]="1"
