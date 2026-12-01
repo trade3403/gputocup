@@ -16,6 +16,7 @@
 #include <openssl/sha.h>
 #include <openssl/evp.h>
 #include "enrollment.hpp"
+#include "node_state.hpp"
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <arpa/inet.h>
@@ -89,6 +90,7 @@ int main(int argc,char**argv){
  sockaddr_in a{};a.sin_family=AF_INET;a.sin_port=htons(port);a.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
  if(bind(s,(sockaddr*)&a,sizeof a)||listen(s,16)){close(s);return 1;}
  dashboard::Registry registry;
+ if(const char* state=std::getenv("GPUCPU_DASHBOARD_STATE_FILE")){std::string path=state;std::set<std::string> initial;if(path.empty()||!dashboard::load_node_state(path,initial))return 2;registry.configure_state(std::move(initial),[path](const auto& ids){return dashboard::save_node_state(path,ids);});}
  // Optional single enrolled peer, dedicated key; disabled by default.
  int auth=-1;std::string key,id,os;std::vector<dashboard::Enrollment> enrolled;
  if(const char* file=std::getenv("GPUCPU_ENROLLMENT_FILE")){
