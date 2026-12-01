@@ -425,7 +425,8 @@ jobs:
           pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
           pip install transformers==4.51.3
           python experiments/export_qwen_native.py
-          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math engine/windows/qwen_mixed.cpp -o /tmp/mixed
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math -pthread -DGPUCPU_EMBED_MIXED engine/windows/linux_worker.cpp engine/windows/qwen_mixed.cpp -lcrypto -o /tmp/linux_worker
+          /tmp/linux_worker --self-test
       - uses: tailscale/github-action@v3
         with:
           authkey: ${{ secrets.TS_AUTHKEY }}
@@ -446,7 +447,8 @@ jobs:
             grep -q READY /tmp/coordinator.log && break
             sleep 1
           done
-          timeout 1500 python experiments/auto_model_acceptance.py
+          export GPUCPU_AUTHENTICATED_VPN=1 PIPELINE_MODE=fused
+          timeout 1500 /tmp/linux_worker --auto-model "$GPUCPU_TEST_BIND"
           wait "$server"
           grep -q 'WEIGHTS_READY 1' /tmp/coordinator.log
 
