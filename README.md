@@ -12,8 +12,8 @@
 | R03 | 三台 Linux 真机资源、编译工具、Runner 与 SSH 联合检查 | [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46563705311) |
 | R04 | 基础 FP32、AVX、FMA3 实际编译运行 | [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46563826972)，8 项成功；不支持的 FMA 自动跳过 |
 | R05a | 三台物理 Linux 正式 C++ FP32 后端编译及本地分片测试 | [108/108 通过](https://github.com/trade3403/gputocup-lab/actions/runs/46570129808)，非模型推理 |
-| R05b | 正式 Linux C++ Worker 部署、本地 FP32 自测及独立 HMAC 注册 | [已提交](https://github.com/trade3403/gputocup-lab/commit/224a9711b1250cfcd0e905d669dc5ef4ed5a2425); [CI 46571999137](https://github.com/trade3403/gputocup-lab/actions/runs/46571999137)，本次查询 queued；跨机模型计算待验收 |
-| R06 | Windows 原生 Worker 接入 | 待验证 |
+| R05b | 正式 Linux C++ Worker 部署、本地 FP32 自测及独立 HMAC 注册 | [三台通过](https://github.com/trade3403/gputocup-lab/actions/runs/46571999137)，2/2 Job；跨机模型计算待验收 |
+| R06 | Windows 原生 Worker 接入 | [已提交](https://github.com/trade3403/gputocup-lab/commit/c3209186825c630c65df2d73dcf61197c434bfd4)；[CI 46573241846](https://github.com/trade3403/gputocup-lab/actions/runs/46573241846)，in_progress |
 | R07 | 五台异构物理机 FP32 模型推理及数值对照 | 待验证 |
 | R08 | 动态资源识别、自动分片与调度 | 待验证 |
 | R09 | 真实 LAN 与模型性能测试 | 待验证 |
