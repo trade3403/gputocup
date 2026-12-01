@@ -1,6 +1,9 @@
 #pragma once
 #include <windows.h>
 #include <cstdint>
+#include <algorithm>
+#include <cstdlib>
+#include <string>
 #include <unordered_map>
 #include <filesystem>
 #include <stdexcept>
