@@ -14,7 +14,7 @@
 | R05a | 三台物理 Linux 正式 C++ FP32 后端编译及本地分片测试 | [108/108 通过](https://github.com/trade3403/gputocup-lab/actions/runs/46570129808)，非模型推理 |
 | R05b | 正式 Linux C++ Worker 部署、本地 FP32 自测及独立 HMAC 注册 | [三台通过](https://github.com/trade3403/gputocup-lab/actions/runs/46571999137)，2/2 Job；跨机模型计算待验收 |
 | R06 | Windows 原生 Worker 接入 | [两台通过](https://github.com/trade3403/gputocup-lab/actions/runs/46573241846)，2/2 Jobs；五机均完成独立部署与 HMAC 注册 |
-| R07 | 五台异构物理机 FP32 模型推理及数值对照 | R07a 模型参考与安全隧道准备：[CI 46573754260](https://github.com/trade3403/gputocup-lab/actions/runs/46573754260)，in_progress；实际联合推理待验收 |
+| R07 | 五台异构物理机 FP32 模型推理及数值对照 | [R07a 通过](https://github.com/trade3403/gputocup-lab/actions/runs/46573754260)，R07b [CI 46574301743](https://github.com/trade3403/gputocup-lab/actions/runs/46574301743)，in_progress；实际联合推理待验收 |
 | R08 | 动态资源识别、自动分片与调度 | 待验证 |
 | R09 | 真实 LAN 与模型性能测试 | 待验证 |
 | R10 | 固化性能基线、部署及回归流程 | 待验证 |
