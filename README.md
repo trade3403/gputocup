@@ -823,3 +823,7 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - V9.6 [真机 CI 46622452111](https://github.com/trade3403/gputocup-lab/actions/runs/46622452111) 2/2成功；单/旧双/自动双/三/五机中位12.9469/13.6865/14.109/14.2195/14.3964 tok/s，参考5/5、max_abs .000106096，五机+11.20%相对单机，3%门槛选自动双机104224/47712行，非全部模型层并行。历史最高15.0605 tok/s。
 - V9.7 [源码 9847a6a](https://github.com/trade3403/gputocup/commit/9847a6ad7b26ccaa5f2797361b4d4267f95155ae)，对照单机、词表、末1/2/4层+词表混合，以及双请求串行/双机独立数据并行各三轮。C++工作负载选择器以同口径实测与3%门槛选少节点；双请求含进程/加载/SSH开销，非在线服务吞吐压测。完整FP32参考5/5及logits<=.001，不改生产Worker，不传整模型，未实现在线故障调度。[真机提交](https://github.com/trade3403/gputocup-lab/commit/05152e636d70a63a7b35d7aa5c70902a7c2c2cfe)，[CI 46624563473](https://github.com/trade3403/gputocup-lab/actions/runs/46624563473) pending。待验收。
+
+
+- V9.7 [CI 46624563473](https://github.com/trade3403/gputocup-lab/actions/runs/46624563473) 2/2成功；单机/词表/末1/2/4层混合中位13.684/14.6998/14.3427/13.8509/13.3752 tok/s，参考5/5。双请求串行/双机独立并行端到端7.874488465/3.928598079秒，含模型加载和进程开销，非在线吞吐。单请求选head，双请求选data2。
+- V9.8 [源码 3fa3c93](https://github.com/trade3403/gputocup/commit/3fa3c9390d4fd5bae2886a8fdd8a0616a947d741)，可选Windows/Linux Worker参考fixture入口与词表传输故障本地回退，原入口保留。[构建提交 dab69a0](https://github.com/trade3403/gputocup-lab/commit/dab69a090f157ecae8b7ff2cc431017b0ec63d21)，[CI 46627061484](https://github.com/trade3403/gputocup-lab/actions/runs/46627061484) Windows/Linux构建回归运行中。完整真机测试脚本提交被安全检查拦截，尚未运行真机性能与断线恢复验收，不替换部署，不进入V9.9。
