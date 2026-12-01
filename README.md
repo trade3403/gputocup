@@ -880,3 +880,7 @@ User directs postponing 3B/7B tests; retain verified local F-drive models untouc
 
 ## D1 authoritative priority revision (supersedes earlier ordering)
 User-approved order: D1.5h -> D1.5l -> D1.5k -> D1.5i -> D1.5j -> D1.5m -> D1.5n -> D1.5o. Primary goal: all 1.5B weights GPU resident on PC05 6GB, remove serial CPU bottleneck. Study OpenBLAS/cuBLAS/llama.cpp principles and implement independent candidates; exact original BF16 storage, in-kernel FP32 expansion in registers/tiles, FP32 multiply/accumulate, no extra quantization or TF32. Investigate GPU operator fusion. Preserve previous passing baseline, select by real hardware measurements; failed individual candidates do not terminate a research direction. Primary acceptance 1024 consecutive decode tokens, same input/precision, warmup+3 median, full logits and token checks, long-context actual occupancy, peak RSS/VRAM, prefill. Every run must test substantive algorithm innovation or a specific bottleneck; no redundant CI. Finish all eight stages before deciding whether to start 3B/7B; keep local originals untouched and new work on F drive. Record commit/run/results for each batch.
+
+
+### Revised D1 performance targets
+PC05 Qwen2.5-1.5B, 1024-token continuous decode, FP32 compute: measured llama.cpp hybrid 7.1094 tok/s, accepted native 8.3153 tok/s. Research milestones 12, 15, 20 and stretch 30 tok/s; not achieved or guaranteed. Retain user-approved h/l/k/i/j/m/n/o order and postpone 3B/7B.
