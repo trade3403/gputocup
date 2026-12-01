@@ -12,6 +12,11 @@
 #include <vector>
 #include <cmath>
 #include <cstdint>
+#include <sstream>
+#include "model_cache.hpp"
+#ifdef GPUCPU_EMBED_MIXED
+int mixed_model_main(int,char**);
+#endif
 #include "../native/fp32_fused_decode.hpp"
 int register_local(const std::string& msg){
  WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 4;
@@ -66,7 +71,46 @@ bool equal_mac(const std::array<unsigned char,32>& a,const std::array<unsigned c
 bool transfer(SOCKET fd,char* p,int len,bool sending){
  while(len>0){int n=sending?send(fd,p,len,0):recv(fd,p,len,0);if(n<=0)return false;p+=n;len-=n;}return true;
 }
-int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task=false){
+#ifdef GPUCPU_EMBED_MIXED
+int receive_model(SOCKET fd,const std::string& key,const std::string& a,const std::string& b){
+ using namespace cpu_native;
+ auto read=[&](char* p,size_t n){return transfer(fd,p,int(n),false);};
+ auto check=[&](const std::string& role,const std::string& payload){std::array<unsigned char,32> got{},want{};return read(reinterpret_cast<char*>(got.data()),32)&&hmac(key,"GPUCPU/1 "+role+" "+a+b+payload,want)&&equal_mac(got,want);};
+ auto number=[&](){uint32_t n;if(!read(reinterpret_cast<char*>(&n),4))throw std::runtime_error("number");return ntohl(n);};
+ auto string=[&](){auto n=number();if(!n||n>4096)throw std::runtime_error("manifest length");std::string s(n,0);if(!read(s.data(),n))throw std::runtime_error("manifest");return s;};
+ try{
+ auto manifest=string();if(!check("assignment",manifest))return 21;
+ std::istringstream in(manifest);size_t rank,end,prev=0;std::string ip; if(!(in>>rank))return 21;
+ std::vector<std::string> args{"model",std::to_string(rank)},ips;
+ while(in>>ip>>end){in_addr addr{};if(inet_pton(AF_INET,ip.c_str(),&addr)!=1||end<=prev||end>24||ips.size()>=24)return 21;ips.push_back(ip);args.push_back(std::to_string(end));prev=end;}
+ if(!in.eof()||rank>=ips.size()||ips.size()<2||prev!=24)return 21;
+ auto count=number();if(!count||count>400)return 21;
+ auto root=fs::path("results/qwen");
+ for(uint32_t i=0;i<count;++i){
+ auto meta=string();std::array<unsigned char,32> digest{};if(!read(reinterpret_cast<char*>(digest.data()),32)||!check("weight",meta+std::string(reinterpret_cast<char*>(digest.data()),32)))return 22;
+ std::istringstream m(meta);std::string name,extra;uint64_t bytes;if(!(m>>name>>bytes)||(m>>extra)||!valid_weight_name(name)||!bytes||bytes>(1ULL<<34))return 22;
+ auto verify=[&](const fs::path& path){
+ BCRYPT_ALG_HANDLE alg=nullptr;BCRYPT_HASH_HANDLE hash=nullptr;std::array<unsigned char,32> got{};
+ if(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)return false;
+ bool ok=BCryptCreateHash(alg,&hash,nullptr,0,nullptr,0,0)>=0;
+ std::ifstream file(path,std::ios::binary);std::array<char,65536> buf{};if(!file)ok=false;
+ while(ok&&(file.read(buf.data(),buf.size())||file.gcount()))ok=BCryptHashData(hash,reinterpret_cast<PUCHAR>(buf.data()),ULONG(file.gcount()),0)>=0;
+ if(ok)ok=file.eof()&&!file.bad()&&BCryptFinishHash(hash,got.data(),32,0)>=0;
+ if(hash)BCryptDestroyHash(hash);BCryptCloseAlgorithmProvider(alg,0);return ok&&equal_mac(got,digest);
+ };
+ auto dest=root/name;char need=!(fs::is_regular_file(dest)&&!fs::is_symlink(dest)&&fs::file_size(dest)==bytes&&verify(dest));
+ if(!transfer(fd,&need,1,true))return 22;
+ if(need)cache_weight(root,name,bytes,read,verify);
+ char ok=1;if(!transfer(fd,&ok,1,true))return 22;
+ }
+ if(!check("start",""))return 23;
+ for(size_t i=0;i<ips.size();++i)SetEnvironmentVariableA(("GPUCPU_NODE_"+std::to_string(i)).c_str(),ips[i].c_str());
+ std::vector<char*> argv;for(auto& s:args)argv.push_back(s.data());
+ std::cout<<"AUTO_MODEL_START"<<std::endl;return mixed_model_main(int(argv.size()),argv.data());
+ }catch(const std::exception& e){std::cerr<<e.what()<<std::endl;return 24;}
+}
+#endif
+int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task=false,bool model=false){
  char keybuf[65]{};DWORD n=GetEnvironmentVariableA("GPUCPU_TEST_KEY",keybuf,sizeof(keybuf));
  if(n!=64)return 13;
  std::string key(keybuf,n),a,b(32,'\0');SecureZeroMemory(keybuf,sizeof(keybuf));
@@ -89,6 +133,9 @@ int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task
  std::array<unsigned char,32> tag{},receipt{},want{};
  unsigned char length=static_cast<unsigned char>(payload.size());
  if(payload.size()<=128&&hmac(key,"GPUCPU/1 inventory "+a+b+payload,tag)&&transfer(fd,reinterpret_cast<char*>(&length),1,true)&&transfer(fd,payload.data(),int(payload.size()),true)&&transfer(fd,reinterpret_cast<char*>(tag.data()),32,true)&&transfer(fd,reinterpret_cast<char*>(receipt.data()),32,false)&&hmac(key,"GPUCPU/1 receipt "+a+b+payload,want)&&equal_mac(receipt,want)){std::cout<<"INVENTORY_PASS\n";rc=0;
+ #ifdef GPUCPU_EMBED_MIXED
+ if(model)rc=receive_model(fd,key,a,b);
+ #endif
  if(task){
  rc=17;
  std::string request(12,'\0');std::array<unsigned char,32> mac{},expected{},result_mac{};
@@ -139,6 +186,9 @@ int worker_main(int argc,char**argv){
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
+ #ifdef GPUCPU_EMBED_MIXED
+ if(argc==3&&std::string(argv[1])=="--auto-model")return authenticated_local(argv[2],true,false,true);
+ #endif
  if(argc==3&&std::string(argv[1])=="--task-test")return authenticated_local(argv[2],true,true);
  if(argc==3&&std::string(argv[1])=="--inventory-test")return authenticated_local(argv[2],true);
  if(argc==3&&std::string(argv[1])=="--peer-test")return authenticated_local(argv[2]);
@@ -156,7 +206,12 @@ int worker_main(int argc,char**argv){
  }
  if(argc==1||(argc==2&&std::string(argv[1])=="--join-once")){
  bool once=argc==2;char key[65]{};if(GetEnvironmentVariableA("GPUCPU_TEST_KEY",key,sizeof(key))!=64){std::cout<<"Enter cluster enrollment key (64 characters): "<<std::flush;std::string input;std::getline(std::cin,input);if(input.size()!=64)return 13;SetEnvironmentVariableA("GPUCPU_TEST_KEY",input.c_str());SecureZeroMemory(input.data(),input.size());}SecureZeroMemory(key,sizeof(key));
- do{std::string peer;int rc=discover(once,&peer);if(!rc)rc=authenticated_local(peer.c_str(),true,true);if(!rc)std::cout<<"AUTO_JOIN_TASK_PASS\n";else std::cout<<"Join failed; retrying when enabled. code="<<rc<<"\n";if(once)return rc;Sleep(3000);}while(true);
+ do{std::string peer;int rc=discover(once,&peer);if(!rc){
+#ifdef GPUCPU_EMBED_MIXED
+ if(!once)rc=authenticated_local(peer.c_str(),true,false,true);else
+#endif
+ rc=authenticated_local(peer.c_str(),true,true);
+ }if(!rc)std::cout<<"AUTO_JOIN_TASK_PASS\n";else std::cout<<"Join failed; retrying when enabled. code="<<rc<<"\n";if(once)return rc;Sleep(3000);}while(true);
  }
  return 2;
 }
