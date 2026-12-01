@@ -1,0 +1,1 @@
+M1 foundation; M2 nodes; M3 live resources; M4 models and scheduling; M5 tasks and performance; M6 security and failure handling; M7 five physical machines including W6. Each stage requires CI acceptance before advancement.

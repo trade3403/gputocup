@@ -1,0 +1,1 @@
+GET / serves UI. GET /api/health reports HTTP service health and cluster connection flag. GET /api/overview returns null metrics until real controller integration. Other paths return 404. No mutation endpoints yet.
