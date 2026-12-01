@@ -36,6 +36,8 @@
 - 专用存储统一为 Linux `/data`、Windows `D:\\GPUtoCPU`，合计约2.46TiB（采集时）；运行时检测挂载点、盘符及可用容量，不允许静默回退系统盘。Linux fstab 重挂载和读写已验证，实际重启后挂载待验证。详细配置见私有仓库 `docs/REAL_CLUSTER.md`。
 - R05a [首次 CI 46568936027](https://github.com/trade3403/gputocup-lab/actions/runs/46568936027) 因真机无法连接 github.com:443 超时失败，未进入编译；已改为可信云 job 打包固定 PR54 源码，经 Actions artifact 分发及 SHA256 校验。R05a 仅后端自测，正式 Worker 仍与 A4 主线同步。
 
+- **R05 进度实测**（2026-12-01）：[`827afc1` CI 46569138814](https://github.com/trade3403/gputocup/actions/runs/46569138814) 原生 Linux C++ Worker 与 Windows 自动模型接入成功；FP32 参考 token 5/5、max_abs=0.000103951、4.6912 tok/s、50,236 bytes 推理通信，Windows 实际下载 1,371,939,351 bytes，Linux 端真实资源上报及缓存复用通过；独立 [Qwen 46569138846](https://github.com/trade3403/gputocup/actions/runs/46569138846) 成功，联合 CI 其余 qwen-native Job 本次查询尚未完成。私有真机 [R05a 46570129808](https://github.com/trade3403/gputocup-lab/actions/runs/46570129808) 两台 Linux 各通过 36 个正式后端/本地分片用例，第三台因缺少 libopenblas-pthread-dev 未执行；未通过 R05 联合验收。先由管理员安装缺失依赖，再运行既有真机 CI，核实认证网络配置后推进原生 Worker 注册及计算。不得公开物理地址或把云端速度记为真机结果。
+
 ### 部署与测试执行规范
 
 - Linux 候选底仓：PR #54、`dev/native-model-acceptance`，固定 commit `e77678421db19f4865ce512de83d0518d2118785`；该版本关联的十项云 CI 已通过，但不等于物理 LAN 验收。Windows 候选为 PR #55，部署前核对最新源码和 CI。
