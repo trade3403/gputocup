@@ -18,5 +18,10 @@ int main(){
  if(adapter.totals(t).total!=17179869184ULL)return 12;
  auto views=r.snapshot(t+seconds(18));if(views.size()!=2||views[0].online||views[1].online||views[0].age_seconds!=15)return 13;
  r.expire(t+hours(2));if(!r.snapshot(t+hours(2)).empty())return 14;
+ Registry controls;Inventory n{"node","linux",4,8*g,6*g};
+ if(!controls.record_verified(n,t)||!controls.set_enabled("node",false)||controls.totals(t).nodes||controls.record_verified(n,t)||controls.snapshot(t)[0].enabled)return 15;
+ if(!controls.set_enabled("node",true)||!controls.record_verified(n,t)||controls.totals(t).nodes!=1)return 16;
+ if(!controls.remove("node")||!controls.snapshot(t).empty()||controls.record_verified(n,t))return 17;
+ if(!controls.set_enabled("node",true)||!controls.record_verified(n,t))return 18;
  std::cout<<"registry tests passed\n";
 }
