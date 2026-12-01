@@ -9,6 +9,9 @@
 #include <cstdlib>
 #include <iostream>
 #include <cstring>
+#include <fstream>
+#include <filesystem>
+#include <openssl/sha.h>
 using namespace cpu_native;
 using Mac=std::array<unsigned char,32>;
 struct Socket{int fd;~Socket(){if(fd>=0)close(fd);}};
@@ -26,6 +29,9 @@ int main(){try{
  if(listener.fd<0||inet_pton(AF_INET,host,&addr.sin_addr)!=1||addr.sin_addr.s_addr==htonl(INADDR_ANY)||bind(listener.fd,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))||listen(listener.fd,4))return 2;
  size_t count=1; if(const char* v=std::getenv("GPUCPU_EXPECT_NODES")){count=std::stoul(v);if(!count||count>24)return 2;}
  std::vector<RegisteredNode> nodes;
+ struct Session{int fd;std::string a,b;};std::vector<Session> sessions;
+ bool distribute=std::getenv("GPUCPU_DISTRIBUTE")!=nullptr;
+ if(distribute&&count<2)return 2;
  std::cout<<"READY"<<std::endl;
  for(size_t i=0;i<count;++i){
  sockaddr_in peer{};socklen_t size=sizeof(peer);Socket conn{accept(listener.fd,reinterpret_cast<sockaddr*>(&peer),&size)};if(conn.fd<0)return 2;
@@ -40,6 +46,7 @@ int main(){try{
  for(const auto& old:nodes)if(old.id==node.id)return 3;
  nodes.push_back(node);
  put(conn.fd,proof(key,"receipt",a,b+payload));
+ if(distribute){sessions.push_back({conn.fd,a,b});conn.fd=-1;}
  std::cout<<"NATIVE_REGISTER_PASS cpu="<<node.cores<<" available="<<node.available<<std::endl;
  }
  if(const char* v=std::getenv("GPUCPU_PLAN_MODEL");v&&std::string(v)=="1"){
@@ -47,6 +54,32 @@ int main(){try{
  std::vector<NodeProfile> profiles(count);
  for(size_t i=0;i<count;++i){auto& p=profiles[i];p.fixed=(i==0?151936ULL*D*4:0)+(256ULL<<20);p.fixed_ms=0;p.layer_bytes.assign(24,4ULL*(2*D*D+2*K*A*D+3*D*F+4*D+2*K*A)+2*K*A*64*4);p.layer_ms.assign(24,1.0);}
  auto assignments=plan_registered(nodes,profiles,std::vector<double>(count-1,0.5));
+ if(distribute){
+ for(size_t i=0;i<count;++i){
+ auto& s=sessions[i];std::string manifest=std::to_string(i);
+ for(size_t j=0;j<count;++j)manifest+=" "+nodes[j].id+" "+std::to_string(assignments[j].end);
+ uint32_t len=htonl(manifest.size());io(s.fd,&len,4,true);io(s.fd,manifest.data(),manifest.size(),true);put(s.fd,proof(key,"assignment",s.a,s.b+manifest));
+ std::vector<std::filesystem::path> files;
+ for(auto& entry:std::filesystem::directory_iterator("results/qwen")){
+ auto name=entry.path().filename().string();bool selected=name=="config.txt";
+ for(size_t l=assignments[i].begin;l<assignments[i].end;++l)if(name.rfind("model.layers."+std::to_string(l)+".",0)==0)selected=true;
+ if(i==0&&(name=="tokens.txt"||name=="model.embed_tokens.weight.bin"||name=="model.norm.weight.bin"||name.rfind("ref",0)==0))selected=true;
+ if(selected&&entry.is_regular_file())files.push_back(entry.path());
+ }
+ uint32_t n=htonl(files.size());io(s.fd,&n,4,true);
+ for(auto& path:files){
+ auto name=path.filename().string();auto bytes=std::filesystem::file_size(path);
+ std::ifstream in(path,std::ios::binary);SHA256_CTX ctx;SHA256_Init(&ctx);std::array<char,65536> buf{};
+ while(in.read(buf.data(),buf.size())||in.gcount())SHA256_Update(&ctx,buf.data(),in.gcount());
+ Mac digest{};SHA256_Final(digest.data(),&ctx);in.clear();in.seekg(0);
+ std::string meta=name+" "+std::to_string(bytes);uint32_t m=htonl(meta.size());io(s.fd,&m,4,true);io(s.fd,meta.data(),meta.size(),true);put(s.fd,digest);put(s.fd,proof(key,"weight",s.a,s.b+meta+std::string(reinterpret_cast<char*>(digest.data()),32)));
+ char need;io(s.fd,&need,1,false);if(need==1){while(in.read(buf.data(),buf.size())||in.gcount())io(s.fd,buf.data(),in.gcount(),true);}else if(need!=0)return 3;
+ char ok;io(s.fd,&ok,1,false);if(ok!=1)return 3;
+ }
+ std::cout<<"WEIGHTS_READY "<<i<<std::endl;
+ }
+ for(size_t i=count;i-->0;){auto& s=sessions[i];put(s.fd,proof(key,"start",s.a,s.b));close(s.fd);}
+ }
  for(const auto& a:assignments)std::cout<<"ASSIGN "<<a.id<<" "<<a.rank<<" "<<a.begin<<" "<<a.end<<std::endl;
  }
  return 0;
