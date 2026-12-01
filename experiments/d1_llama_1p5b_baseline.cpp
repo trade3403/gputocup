@@ -37,7 +37,10 @@ int main(int argc,char**argv){try{
  ggml_backend_load_all_from_path(dir.string().c_str());llama_backend_init();
  ggml_backend_dev_t cuda=nullptr;for(size_t i=0;i<ggml_backend_dev_count();i++){auto d=ggml_backend_dev_get(i);if(std::string(ggml_backend_dev_name(d))=="CUDA0")cuda=d;}
  if(!cuda)throw std::runtime_error("CUDA absent");
- ggml_backend_dev_t devices[]={cuda,nullptr};auto mp=llama_model_default_params();mp.devices=devices;mp.n_gpu_layers=layers;mp.split_mode=LLAMA_SPLIT_MODE_NONE;mp.main_gpu=0;mp.use_mmap=true;
+ // An explicit empty, null-terminated device list disables GPU compute for CPU baseline.
+ // The pinned llama.cpp rejects SPLIT_MODE_NONE with zero devices, so use LAYER there.
+ ggml_backend_dev_t devices[]={cuda,nullptr};ggml_backend_dev_t cpu_only[]={nullptr};auto mp=llama_model_default_params();mp.devices=layers?devices:cpu_only;mp.n_gpu_layers=layers;mp.split_mode=layers?LLAMA_SPLIT_MODE_NONE:LLAMA_SPLIT_MODE_LAYER;mp.main_gpu=0;mp.use_mmap=true;
+ std::cout<<"D1_1P5B_DEVICE_POLICY mode="<<mode<<" gpu_devices="<<(layers?1:0)<<" gpu_layers="<<layers<<"\n";
  auto model=llama_model_load_from_file(argv[2],mp);if(!model)throw std::runtime_error("model load");
  auto vocab=llama_model_get_vocab(model);if(llama_model_n_layer(model)!=28||llama_vocab_n_tokens(vocab)!=N)throw std::runtime_error("shape");
  const std::string prompt="Explain how a distributed CPU and GPU inference engine can preserve numerical precision while reducing memory traffic. Discuss the role of memory bandwidth and parallel computation.";
