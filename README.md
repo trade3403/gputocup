@@ -16,8 +16,8 @@
 | R06 | Windows 原生 Worker 接入 | [两台通过](https://github.com/trade3403/gputocup-lab/actions/runs/46573241846)，2/2 Jobs；五机均完成独立部署与 HMAC 注册 |
 | R07 | 五台异构物理机 FP32 模型推理及数值对照 | [真机通过](https://github.com/trade3403/gputocup-lab/actions/runs/46580326525)，Qwen 0.5B FP32 5/5 token，1.35539 tok/s，max_abs=9.91821e-05；手工分片、单次验收 |
 | R08 | 动态资源识别、自动分片与调度 | R08a [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46587854686)，R08b [真机通过](https://github.com/trade3403/gputocup-lab/actions/runs/46588450605)，1/20/1/1/1 层，5/5 token，1.55361 tok/s（单次 +14.63%） |
-| R09 | 单机、三机、五机及实际局域网性能对比 | R09a [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46591432486)，PC01 单机1.17928 tok/s，LAN 78–83 Mbps；R09b [已提交](https://github.com/trade3403/gputocup-lab/commit/ad57a72b3da71949cffca029ba13ef965340c7a6)，三机/五机各3次正式测量，[CI 46593616965](https://github.com/trade3403/gputocup-lab/actions/runs/46593616965) queued |
-| R10 | 固化性能基线、部署及回归流程 | 待验证 |
+| R09 | 单机/三机/五机及局域网重复性能基线 | [R09a通过](https://github.com/trade3403/gputocup-lab/actions/runs/46591432486)、[R09b通过](https://github.com/trade3403/gputocup-lab/actions/runs/46593616965)；FP32 中位数1.17928/1.67084/1.55779 tok/s，三机组合最快 |
+| R10 | 固定真机性能基线、自动回归验收 | [已提交](https://github.com/trade3403/gputocup-lab/commit/23ad0dbd8dac4d82447cd853995a3dabb2fce1c3)；[CI 46595027640](https://github.com/trade3403/gputocup-lab/actions/runs/46595027640) in_progress；最终验收待CI |
 
 ### A4 Windows Worker 接入状态（2026-12-01，尚非真机验收）
 
