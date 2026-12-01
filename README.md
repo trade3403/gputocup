@@ -864,3 +864,7 @@ Run 46696024259 passed: native 8.907776/8.611481/8.315300 tok/s at 256/512/1024 
 
 ## D1.5e selection / D1.5f GPU warp
 Run 46715506974 passed precision (1025/1025, max error 0.000304222) but native GEMV 7.316014/7.135394/6.919346 tok/s loses to accepted AVX2+OpenBLAS 8.907776/8.611481/8.315300. Reject candidate for default; retain accepted CPU baseline. D1.5f candidate b28fe991b63f0efd180802bf12f77e1725275536 replaces shared tree attention reduction with warp shuffle, FP32 strict, cuBLAS projections unchanged. Workflow 278a104efc768b1e659f4eee1bdbaf19be4e4167; https://github.com/trade3403/gputocup-lab/actions/runs/46728373506.
+
+
+## D1.5f selection / D1.5g pipeline
+Run 46728373506 passed 1025/1025, max error 0.000308037; warp candidate 8.868136/8.593746/8.308183 tok/s vs accepted 8.907776/8.611481/8.315300. Retain previous kernel; no demonstrated speedup. D1.5g candidate 8e4ae726fbabd99a474100513b40077517e083e6 overlaps CPU prefix of second 16-token causal prefill chunk with GPU suffix of first; decode remains serial due token dependency. Extra intermediate output projection and thread launch may offset gains. Workflow f6e83455e0bd4e371931c30ff86bcf7dcb355f90; https://github.com/trade3403/gputocup-lab/actions/runs/46740956200.
