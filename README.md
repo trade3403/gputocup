@@ -856,3 +856,7 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 ## D1.5d acceptance / D1.5e CPU optimization (2026-12-02 UTC+8)
 Run 46679094511 passed; native 256/512/1024 decode 8.333856/7.733683/6.493533 tok/s vs llama hybrid 7.252526/7.144150/7.116686; max full logits error 0.000299454, all 1025 outputs match. CPU prefix 420.741s, GPU suffix/sync 209.327s, transfer 1.502s. 4096 capacity, not filled context. D1.5e source ce0c5c685fec189d2b39291d2b3122f05ed813b5 adds AVX2/FMA CPU attention dot and contiguous value accumulation plus attention timing; original preserved. Workflow afaae7a5f1373e7333ebd5e886f65930b21811bc, run https://github.com/trade3403/gputocup-lab/actions/runs/46696024259 queued at first query. Compile and numerical/performance acceptance pending; GEMV/GEMM and projection fusion not implemented in this batch. Reuse existing model, no driver changes, shared physical lock.
+
+
+## D1.5e AVX2 accepted / GEMV candidate
+Run 46696024259 passed: native 8.907776/8.611481/8.315300 tok/s at 256/512/1024 vs llama hybrid 7.249299/7.133237/7.109379; max error 0.000308991, 1025/1025 matches. CPU prefix 330.810s, attention 23.609s. Next candidate c418325c56969e290193b77838bbfad01650e409 uses 12-thread native GEMV and fused row dispatch, OpenBLAS fallback and prefill GEMM retained. Per-call thread creation is a performance risk; candidate not accepted until measured. Workflow 06e028220acd425f4e2609a24a6fec74ecfd44f9; https://github.com/trade3403/gputocup-lab/actions/runs/46715506974.
