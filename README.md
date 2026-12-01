@@ -868,3 +868,7 @@ Run 46715506974 passed precision (1025/1025, max error 0.000304222) but native G
 
 ## D1.5f selection / D1.5g pipeline
 Run 46728373506 passed 1025/1025, max error 0.000308037; warp candidate 8.868136/8.593746/8.308183 tok/s vs accepted 8.907776/8.611481/8.315300. Retain previous kernel; no demonstrated speedup. D1.5g candidate 8e4ae726fbabd99a474100513b40077517e083e6 overlaps CPU prefix of second 16-token causal prefill chunk with GPU suffix of first; decode remains serial due token dependency. Extra intermediate output projection and thread launch may offset gains. Workflow f6e83455e0bd4e371931c30ff86bcf7dcb355f90; https://github.com/trade3403/gputocup-lab/actions/runs/46740956200.
+
+
+## D1.5g selection / D1.5h compact storage
+Run 46740956200 passed 1025/1025 max error 0.000301361; pipeline 8.285146 tok/s and prefill 0.376086s vs accepted 8.315300 and 0.257449s. Retain serial default. D1.5h candidate 999ed2cf478edae475fe0df9835bb36c731c4a78 packs CPU projection matrices only when exactly BF16 representable, expands to FP32 scratch via AVX2 before OpenBLAS. GPU resident FP32 unchanged; mapped source pages and scratch may offset RSS benefit. Workflow b40884f2ed779bc45a6a4f400b16f05c2e6e79f7; https://github.com/trade3403/gputocup-lab/actions/runs/46753318525.
