@@ -2,10 +2,20 @@
 #include <iostream>
 #ifdef GPUCPU_NATIVE_ONLY
 #include "../native/fp32_parallel.hpp"
+#ifdef GPUCPU_COMPARE_OPENBLAS
+#include "../native/fp32_compare_openblas.hpp"
+#endif
 namespace cpu_native {
 enum class Backend { strict, openblas };
 inline void configure_blas_threads(int) { (void)native_fp32_pool(); }
-inline void backend_matmul(MatmulShape s,const float* a,const float* w,float* c,Backend){parallel_strict_fp32(s,a,w,c);}
+inline void backend_matmul(MatmulShape s,const float* a,const float* w,float* c,Backend backend){
+#ifdef GPUCPU_COMPARE_OPENBLAS
+    if(backend==Backend::openblas){comparison_blas().matmul(s,a,w,c);return;}
+#else
+    if(backend!=Backend::strict)throw std::invalid_argument("OpenBLAS comparison not compiled");
+#endif
+    parallel_strict_fp32(s,a,w,c);
+}
 }
 #else
 #include "../native/fp32_backend.hpp"
@@ -49,19 +59,29 @@ V block(V x,const Layer& l,size_t t,double theta,double eps,Backend b,Cache& cac
 
 int main(int argc,char** argv){std::string mode=argc>1?argv[1]:"native";if(mode!="native"&&mode!="blas"&&mode!="hybrid")return 2;
 #ifdef GPUCPU_NATIVE_ONLY
+#ifndef GPUCPU_COMPARE_OPENBLAS
 if(mode!="native")return 2;
+#else
+if(mode!="native"&&mode!="blas")return 2;
+#endif
 #endif
 #if defined(GPUCPU_NATIVE_ONLY) && defined(GPUCPU_RUNTIME_SIMD)
 const char* layout_env=std::getenv("GPUCPU_FP32_LAYOUT");
 std::string layout=layout_env?layout_env:"row";
 if(layout!="row"&&layout!="packed16")return 2;
 use_packed16=(layout=="packed16");
-if(use_packed16&&runtime_isa()==RuntimeIsa::legacy)return 2;
+if(use_packed16&&(runtime_isa()==RuntimeIsa::legacy||mode!="native"))return 2;
 std::cout<<"V83_LAYOUT="<<layout<<" V83_ISA="<<runtime_isa_name()<<std::endl;
 #endif
+#if defined(GPUCPU_NATIVE_ONLY) && defined(GPUCPU_COMPARE_OPENBLAS)
+if(mode=="blas"){comparison_blas().configure(int(configured_fp32_threads()));}
+else{configure_blas_threads(1);std::cout<<"FP32_NATIVE_THREADS="<<native_fp32_pool().threads()<<std::endl;}
+std::cout<<"V84_ENGINE="<<mode<<" V84_THREADS="<<configured_fp32_threads()<<std::endl;
+#else
 configure_blas_threads(1);
 #ifdef GPUCPU_NATIVE_ONLY
 std::cout << "FP32_NATIVE_THREADS=" << native_fp32_pool().threads() << std::endl;
+#endif
 #endif
 auto select=[&](size_t t){return mode=="blas"||(mode=="hybrid"&&t>1)?Backend::openblas:Backend::strict;};size_t vocab;double theta,eps;std::ifstream c("results/qwen/config.txt");if(!(c>>vocab>>theta>>eps)||vocab!=151936)return 2;auto load_start=std::chrono::steady_clock::now();std::vector<Layer> layers;for(size_t i=0;i<L;++i)layers.emplace_back(i);std::vector<Cache> caches(layers.size());auto run=[&](V x,size_t t){for(size_t i=0;i<layers.size();++i)x=block(std::move(x),layers[i],t,theta,eps,select(t),caches[i]);return x;};
 auto emb=read_matrix("model.embed_tokens.weight",vocab,D),norm=read("model.norm.weight",D);std::cout<<"V83_LOAD_SECONDS="<<std::chrono::duration<double>(std::chrono::steady_clock::now()-load_start).count()<<std::endl;std::ifstream f("results/qwen/tokens.txt");std::vector<int> ids;int id;while(f>>id){if(id<0||size_t(id)>=vocab)return 2;ids.push_back(id);}if(ids.size()<=5||ids.size()>64)return 2;size_t prompt=ids.size()-5;double total=0,maxerr=0;size_t bytes=0;for(uint32_t step=0;step<5;++step){size_t t=step?1:prompt,offset=step?prompt+step-1:0;auto start=std::chrono::steady_clock::now();V x(t*D);for(size_t i=0;i<t;++i)copy_embedding(emb,size_t(ids[offset+i]),x.data()+i*D);x=run(std::move(x),t);V last(x.end()-D,x.end());last=rms(last,norm,eps);auto y=mm(last,emb,1,D,vocab,select(1));double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();if(step)total+=sec;auto ref=read("ref"+std::to_string(step),vocab);for(size_t i=0;i<vocab;++i){double e=std::abs(double(y[i])-ref[i]);maxerr=std::max(maxerr,e);if(!std::isfinite(y[i])||e>0.03+0.001*std::abs(ref[i]))return 1;}if(int(std::max_element(y.begin(),y.end())-y.begin())!=ids[prompt+step])return 3;std::cout<<"step="<<step<<" seconds="<<sec<<std::endl;}std::cout<<"mode="<<mode<<" matched_tokens=5 max_abs="<<maxerr<<" cached_decode_tokens_per_second="<<4/total<<" wire_application_bytes="<<bytes<<std::endl;return 0;}
