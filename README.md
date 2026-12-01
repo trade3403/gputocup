@@ -755,3 +755,7 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - V8.1 [真机 CI 46598436088](https://github.com/trade3403/gputocup-lab/actions/runs/46598436088) 2/2 通过。PC01 1/4线程1.17905/4.09219 tok/s；PC05 1/12/24线程1.93717/12.6511/11.4483 tok/s。固定Qwen 0.5B FP32，参考5/5，单次测试；原有正式Worker不变。
 - V8.2 [源码 a43b37e](https://github.com/trade3403/gputocup/commit/a43b37e6ea4ddbd23137ded1670ae8dba25c1300) 增加运行时SSE2/AVX严格FP32候选，使用原线程池及多输入行权重复用，暂保留legacy默认；[真机提交](https://github.com/trade3403/gputocup-lab/commit/c4935cf3a1a10ec960feb0ab3bd07e28f81e50d8)，[CI 46599740224](https://github.com/trade3403/gputocup-lab/actions/runs/46599740224) in_progress。PC01/PC05同二进制A/B，PC04旧CPU回退正确性；云端仅编译打包，不重新传输完整模型。性能待验收。
+
+
+- V8.2 [真机 CI 46599740224](https://github.com/trade3403/gputocup-lab/actions/runs/46599740224) 2/2通过。PC01 legacy/auto 3.91082/6.03835 tok/s，PC05 13.1502/13.1411 tok/s，首步0.212188/0.096972s；旧CPU SSE2回退逐位通过。单次结果，暂不统一替换内核。
+- V8.3 [源码 a0a2713](https://github.com/trade3403/gputocup/commit/a0a27134548e0498f0218d38a558b7da93650a66) FP32原地16通道权重重排、直接SIMD流式读取和绑定embedding兼容；[真机提交](https://github.com/trade3403/gputocup-lab/commit/98ca5efd3478ad978545b2c226c6953f0c054a7c)，[CI 46602099139](https://github.com/trade3403/gputocup-lab/actions/runs/46602099139) in_progress。保持FP32、原线程数和模型，记录实际加载及推理速度，默认row不变。性能待验收。
