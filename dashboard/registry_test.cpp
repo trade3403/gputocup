@@ -1,4 +1,5 @@
 #include "inventory_adapter.hpp"
+#include "node_state.hpp"
 #include <iostream>
 int main(){
  using namespace dashboard;using namespace std::chrono;
@@ -23,5 +24,13 @@ int main(){
  if(!controls.set_enabled("node",true)||!controls.record_verified(n,t)||controls.totals(t).nodes!=1)return 16;
  if(!controls.remove("node")||!controls.snapshot(t).empty()||controls.record_verified(n,t))return 17;
  if(!controls.set_enabled("node",true)||!controls.record_verified(n,t))return 18;
+ char dir[]="/tmp/dashboard-state-XXXXXX";if(!mkdtemp(dir))return 19;
+ std::string path=std::string(dir)+"/policy";Registry persistent;
+ persistent.configure_state({},[&](const auto& ids){return save_node_state(path,ids);});
+ if(!persistent.record_verified(n,t)||!persistent.set_enabled("node",false))return 20;
+ std::set<std::string> restored;if(!load_node_state(path,restored)||!restored.count("node"))return 21;
+ Registry restarted;restarted.configure_state(restored,[](const auto&){return false;});
+ if(restarted.record_verified(n,t)||restarted.set_enabled("node",true)||restarted.record_verified(n,t))return 22;
+ unlink(path.c_str());rmdir(dir);
  std::cout<<"registry tests passed\n";
 }
