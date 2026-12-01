@@ -1,16 +1,19 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#ifndef NOMINMAX
-#define NOMINMAX
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+// Winsock2 must precede the OpenBLAS adapter's windows.h include.
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #endif
 #define GPUCPU_NATIVE_ONLY
 #define main local_cached_main
 #include "qwen_cached.cpp"
 #undef main
 #ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #pragma comment(lib,"ws2_32.lib")
 using Sock=SOCKET;
 using socklen_t=int;
