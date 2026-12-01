@@ -27,7 +27,7 @@ jobs:
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
           mkdir dist
-          cl /nologo /std:c++17 /O2 /MT /EHsc /W4 engine\windows\worker.cpp /Fe:dist\GPUtoCPU.exe
+          cl /nologo /std:c++17 /O2 /MT /EHsc /W4 /fp:precise /DGPUCPU_EMBED_MIXED engine\windows\worker.cpp engine\windows\qwen_mixed.cpp /Fe:dist\GPUtoCPU.exe
       - name: Run native executable
         shell: pwsh
         run: |
@@ -379,7 +379,7 @@ jobs:
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 /DGPUCPU_EMBED_MIXED engine\windows\worker.cpp engine\windows\qwen_mixed.cpp /Fe:GPUtoCPU.exe
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /DGPUCPU_EMBED_MIXED engine\windows\worker.cpp engine\windows\qwen_mixed.cpp /Fe:GPUtoCPU.exe
       - shell: pwsh
         run: |
           choco install tailscale -y --no-progress
@@ -457,7 +457,7 @@ jobs:
         run: |
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           if errorlevel 1 exit /b 1
-          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 /DGPUCPU_EMBED_MIXED engine\windows\worker.cpp engine\windows\qwen_mixed.cpp /Fe:GPUtoCPU.exe
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /DGPUCPU_EMBED_MIXED engine\windows\worker.cpp engine\windows\qwen_mixed.cpp /Fe:GPUtoCPU.exe
       - shell: pwsh
         run: |
           choco install tailscale -y --no-progress

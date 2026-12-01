@@ -5,6 +5,7 @@
 #include <windows.h>
 #pragma comment(lib,"ws2_32.lib")
 #include <bcrypt.h>
+#include <intrin.h>
 #pragma comment(lib,"bcrypt.lib")
 #include <array>
 #include <iostream>
@@ -117,14 +118,21 @@ int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task
  std::string key(keybuf,n),a,b(32,'\0');SecureZeroMemory(keybuf,sizeof(keybuf));
  if(!random_nonce(a))return 14;
  WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 14;
- SOCKET fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
- sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);if(inet_pton(AF_INET,host,&addr.sin_addr)!=1){if(fd!=INVALID_SOCKET)closesocket(fd);WSACleanup();return 16;}
- DWORD timeout=model?300000:5000;int rc=15;
+ SOCKET fd=INVALID_SOCKET;
+ sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);if(inet_pton(AF_INET,host,&addr.sin_addr)!=1){WSACleanup();return 16;}
+ DWORD timeout=model?300000:5000;int rc=15;const unsigned attempts=model?180:60;
+ for(unsigned i=0;i<attempts;++i){
+  fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);if(fd==INVALID_SOCKET)break;
+  setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
+  setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
+  if(connect(fd,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0)break;
+  auto err=WSAGetLastError();closesocket(fd);fd=INVALID_SOCKET;
+  if(i+1==attempts)std::cerr<<"CONTROL_CONNECT_FAILED WSA="<<err<<" host="<<host<<std::endl;
+  else Sleep(500);
+ }
  if(fd!=INVALID_SOCKET){
- setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
- setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
  std::array<unsigned char,32> proof{},expected{},reply{};
- if(connect(fd,reinterpret_cast<sockaddr*>(&addr),sizeof(addr))==0&&transfer(fd,a.data(),32,true)&&transfer(fd,b.data(),32,false)&&transfer(fd,reinterpret_cast<char*>(reply.data()),32,false)&&hmac(key,"GPUCPU/1 server "+a+b,expected)&&equal_mac(reply,expected)&&hmac(key,"GPUCPU/1 worker "+a+b,proof)&&transfer(fd,reinterpret_cast<char*>(proof.data()),32,true)){
+ if(transfer(fd,a.data(),32,true)&&transfer(fd,b.data(),32,false)&&transfer(fd,reinterpret_cast<char*>(reply.data()),32,false)&&hmac(key,"GPUCPU/1 server "+a+b,expected)&&equal_mac(reply,expected)&&hmac(key,"GPUCPU/1 worker "+a+b,proof)&&transfer(fd,reinterpret_cast<char*>(proof.data()),32,true)){
  char ack=0;if(transfer(fd,&ack,1,false)&&ack==1){
  if(!report){std::cout<<"MUTUAL_AUTH_PASS\n";rc=0;}
  else {
@@ -179,11 +187,17 @@ int auth_test(){
  std::cout<<"HMAC_SELF_TEST_PASS\n";return 0;
 }
 int worker_main(int argc,char**argv){
+ int cpu1[4]{},cpu7[4]{};__cpuid(cpu1,1);__cpuidex(cpu7,7,0);
+ const bool sse42=(cpu1[2]&(1<<20))!=0;
+ const bool os_avx=(cpu1[2]&(1<<27))&&(cpu1[2]&(1<<28))&&((_xgetbv(0)&6)==6);
+ const bool avx2=os_avx&&(cpu7[1]&(1<<5));
+ const bool fma3=os_avx&&(cpu1[2]&(1<<12));
  MEMORYSTATUSEX m{};m.dwLength=sizeof(m);if(!GlobalMemoryStatusEx(&m))return 1;
  SYSTEM_INFO s{};GetNativeSystemInfo(&s);
  if(s.wProcessorArchitecture!=PROCESSOR_ARCHITECTURE_AMD64)return 2;
  std::cout<<"GPUtoCPU Windows Worker W1\n"
  <<"logical_cpus="<<s.dwNumberOfProcessors<<"\n"
+ <<"isa_sse42="<<sse42<<" isa_avx2="<<avx2<<" isa_fma3="<<fma3<<"\n"
  <<"physical_bytes="<<m.ullTotalPhys<<"\n"
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";

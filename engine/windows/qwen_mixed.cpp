@@ -28,6 +28,8 @@ inline void close_socket(Sock s){close(s);}
 #endif
 #include <cstdlib>
 #include <cstring>
+#include <cerrno>
+#include <thread>
 #include "../native/multinode_planner.hpp"
 void transfer(Sock fd,void* ptr,size_t n,bool send_data){auto p=static_cast<char*>(ptr);while(n){int k=send_data?send(fd,p,int(n),0):recv(fd,p,int(n),0);if(k<=0)throw std::runtime_error("socket transfer");p+=k;n-=size_t(k);}}
 void timeout(Sock fd){int yes=1;setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,reinterpret_cast<const char*>(&yes),sizeof(yes));
@@ -48,8 +50,48 @@ void frame(Sock fd,uint32_t step,uint32_t t,const float* data,size_t n){
 // Remote addresses must be on an externally authenticated private VPN.
 const char* endpoint(int port){static std::string key;key="GPUCPU_NODE_"+std::to_string(port-28800);const char* v=std::getenv(key.c_str());return v?v:"127.0.0.1";}
 void address(sockaddr_in& a,int port){a.sin_family=AF_INET;a.sin_port=htons(port);if(inet_pton(AF_INET,endpoint(port),&a.sin_addr)!=1||a.sin_addr.s_addr==htonl(INADDR_ANY))throw std::runtime_error("explicit IPv4 required");if((ntohl(a.sin_addr.s_addr)>>24)!=127){const char* v=std::getenv("GPUCPU_AUTHENTICATED_VPN");if(!v||std::string(v)!="1")throw std::runtime_error("remote requires authenticated VPN");}}
-Sock dial(int port){Sock fd=socket(AF_INET,SOCK_STREAM,0);if(fd==bad)throw std::runtime_error("socket");sockaddr_in a{};address(a,port);sockaddr_in local{};address(local,28800+port-28800-1);local.sin_port=0;if(bind(fd,reinterpret_cast<sockaddr*>(&local),sizeof(local)))throw std::runtime_error("source bind");if(connect(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a)))throw std::runtime_error("connect");timeout(fd);return fd;}
-Sock listen_local(int port){Sock fd=socket(AF_INET,SOCK_STREAM,0);if(fd==bad)throw std::runtime_error("socket");int yes=1;setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,reinterpret_cast<const char*>(&yes),sizeof(yes));sockaddr_in a{};address(a,port);if(bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a))||listen(fd,1))throw std::runtime_error("listen");return fd;}
+Sock dial(int port){
+ sockaddr_in remote{},local{};address(remote,port);address(local,port-1);local.sin_port=0;
+ auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(180);int last_error=0;
+ do {
+  Sock fd=socket(AF_INET,SOCK_STREAM,0);if(fd==bad)throw std::runtime_error("socket");
+  if(bind(fd,reinterpret_cast<sockaddr*>(&local),sizeof(local))){
+#ifdef _WIN32
+   last_error=WSAGetLastError();
+#else
+   last_error=errno;
+#endif
+   close_socket(fd);throw std::runtime_error("source bind error="+std::to_string(last_error));
+  }
+  if(!connect(fd,reinterpret_cast<sockaddr*>(&remote),sizeof(remote))){timeout(fd);return fd;}
+#ifdef _WIN32
+  last_error=WSAGetLastError();
+#else
+  last_error=errno;
+#endif
+  close_socket(fd);std::this_thread::sleep_for(std::chrono::milliseconds(500));
+ }while(std::chrono::steady_clock::now()<deadline);
+ throw std::runtime_error("connect timeout port="+std::to_string(port)+" error="+std::to_string(last_error));
+}
+Sock listen_local(int port){
+ Sock fd=socket(AF_INET,SOCK_STREAM,0);if(fd==bad)throw std::runtime_error("socket");
+ int yes=1;setsockopt(fd,SOL_SOCKET,SO_REUSEADDR,reinterpret_cast<const char*>(&yes),sizeof(yes));
+ sockaddr_in a{};address(a,port);int rc=bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a));
+#ifdef _WIN32
+ if(rc){int err=WSAGetLastError();const char* auth=std::getenv("GPUCPU_AUTHENTICATED_VPN");
+  if(err==WSAEADDRNOTAVAIL&&auth&&std::string(auth)=="1"){
+   std::cerr<<"VPN interface address unavailable; binding wildcard, checking peer IPv4"<<std::endl;
+   a.sin_addr.s_addr=htonl(INADDR_ANY);rc=bind(fd,reinterpret_cast<sockaddr*>(&a),sizeof(a));
+  }
+ }
+ if(rc){auto err=WSAGetLastError();close_socket(fd);throw std::runtime_error("listen bind port="+std::to_string(port)+" WSA="+std::to_string(err));}
+ if(listen(fd,1)){auto err=WSAGetLastError();close_socket(fd);throw std::runtime_error("listen start WSA="+std::to_string(err));}
+#else
+ if(rc){auto err=errno;close_socket(fd);throw std::runtime_error("listen bind port="+std::to_string(port)+" errno="+std::to_string(err));}
+ if(listen(fd,1)){auto err=errno;close_socket(fd);throw std::runtime_error("listen start errno="+std::to_string(err));}
+#endif
+ return fd;
+}
 
 #ifdef GPUCPU_EMBED_MIXED
 int mixed_model_main(int argc,char** argv){
