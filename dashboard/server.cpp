@@ -29,6 +29,29 @@ static std::string node_list(const dashboard::Registry& registry){
  out+="{\"id\":"+json_string(n.id)+",\"os\":"+json_string(n.os)+",\"online\":"+(v.online?"true":"false")+",\"enabled\":"+(v.enabled?"true":"false")+",\"last_seen_seconds\":"+std::to_string(v.age_seconds)+",\"cpu_threads\":"+std::to_string(n.threads)+",\"memory_total_bytes\":"+std::to_string(n.total)+",\"memory_available_bytes\":"+std::to_string(n.available)+"}";
  }return out+"]}";
 }
+static bool admin_authorized(const std::string& req){
+ const char* token=std::getenv("GPUCPU_DASHBOARD_ADMIN_TOKEN");
+ if(!token||std::string(token).size()!=64)return false;
+ const std::string prefix="\r\nAuthorization: Bearer ";
+ auto pos=req.find(prefix);if(pos==std::string::npos)return false;
+ pos+=prefix.size();auto end=req.find("\r\n",pos);
+ return end!=std::string::npos&&end-pos==64&&CRYPTO_memcmp(req.data()+pos,token,64)==0;
+}
+static std::string node_action(const std::string& req,dashboard::Registry& registry,std::string& status){
+ if(!admin_authorized(req)){status="403 Forbidden";return "{}";}
+ auto end=req.find(" HTTP/");if(end==std::string::npos){status="400 Bad Request";return "{}";}
+ auto path=req.substr(16,end-16);auto slash=path.find('/');
+ if(slash==std::string::npos){status="400 Bad Request";return "{}";}
+ auto id=path.substr(0,slash),action=path.substr(slash+1);
+ if(id.empty()||id.size()>128||id.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")!=std::string::npos){status="400 Bad Request";return "{}";}
+ bool ok=false;
+ if(action=="enable")ok=registry.set_enabled(id,true);
+ else if(action=="disable")ok=registry.set_enabled(id,false);
+ else if(action=="remove")ok=registry.remove(id);
+ else {status="404 Not Found";return "{}";}
+ if(!ok){status="409 Conflict";return "{}";}
+ return "{\"ok\":true}";
+}
 static std::string overview(const dashboard::Registry& registry){
  auto t=registry.totals(dashboard::Clock::now());
  if(!t.nodes)return R"({"source":"unconnected","nodes":null,"model":null,"tokens_per_second":null})";
@@ -108,6 +131,7 @@ int main(int argc,char**argv){
  std::string body,type="application/json",status="200 OK";
  if(req.find("\r\n\r\n")==std::string::npos||req.size()>8192){status="400 Bad Request";body="{}";}
  else if(req.rfind("GET /api/health HTTP/",0)==0)body=registry.totals(dashboard::Clock::now()).nodes?R"({"status":"ok","cluster_connected":true})":R"({"status":"ok","cluster_connected":false})";
+ else if(req.rfind("POST /api/nodes/",0)==0)body=node_action(req,registry,status);
  else if(req.rfind("GET /api/nodes HTTP/",0)==0)body=node_list(registry);
  else if(req.rfind("GET /api/overview HTTP/",0)==0)body=overview(registry);
  else if(req.rfind("GET /api/local-resources HTTP/",0)==0)body=local_resources();
