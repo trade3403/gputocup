@@ -11,7 +11,7 @@
 |---|---|---|
 | R03 | 三台 Linux 真机资源、编译工具、Runner 与 SSH 联合检查 | [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46563705311) |
 | R04 | 基础 FP32、AVX、FMA3 实际编译运行 | [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46563826972)，8 项成功；不支持的 FMA 自动跳过 |
-| R05 | 正式 Linux C++ 后端编译、分发、Worker 接入及远程计算 | 待提交 |
+| R05 | 正式 Linux C++ 后端编译、分发、Worker 接入及远程计算 | R05a 首次网络超时，已提交修复；正式 Worker 待验收 |
 | R06 | Windows 原生 Worker 接入 | 待验证 |
 | R07 | 五台异构物理机 FP32 模型推理及数值对照 | 待验证 |
 | R08 | 动态资源识别、自动分片与调度 | 待验证 |
@@ -29,6 +29,12 @@
 - **A4 后续修复**（2026-12-01）：[CI 46565159668](https://github.com/trade3403/gputocup/actions/runs/46565159668) 已确认跨平台认证、手工分片推理、Windows EXE 及内存规划通过；自动接入双端失败，Linux 等待签名 START 超时（300 秒），日志仅记录 rank 0 权重准备完成。修复 [`a96d5d7`](https://github.com/trade3403/gputocup/commit/a96d5d7dd34b081134e1fec4ffa6c3d8974cb0d6)：控制 TCP_NODELAY、逐文件确认日志、20 分钟有界模型分发等待、Windows CRT 环境变量更新及显式地址监听；测试注册密钥按 run 派生，非公开固定值。[联合验收 46567310062](https://github.com/trade3403/gputocup/actions/runs/46567310062)、[构建 46567302362](https://github.com/trade3403/gputocup/actions/runs/46567302362)、[Qwen 46567310137](https://github.com/trade3403/gputocup/actions/runs/46567310137) 正在运行，未宣称自动接入修复通过。R05–R10 仍按原计划，不以云端结果代替真机结果。
 
 - **A4 自动接入云验收通过，R05 开始**：[`a96d5d7` 联合 CI 46567310062](https://github.com/trade3403/gputocup/actions/runs/46567310062) 9/9 成功；Windows 下载 277 个文件共 1,371,939,351 bytes，自动分配 1+23 层，FP32 参考 token 5/5、max_abs=0.000103951、cached decode 2.6655 tok/s、推理应用层通信 50,236 bytes。[可下载 Windows EXE](https://github.com/trade3403/gputocup/actions/runs/46567302362/artifacts/15449186521)，仅云端验证、非实体机结果。另 [原生 Qwen CI 46567310137](https://github.com/trade3403/gputocup/actions/runs/46567310137) 成功。自动接入 Linux 端此前使用 Python 测试驱动，故 R05 接续提交 [`827afc1`](https://github.com/trade3403/gputocup/commit/827afc1ed69373440252f2cc8eda23ccd608d751)：原生 Linux C++ Worker、实际内存/CPU 上报、UDP 发现、HMAC 认证、签名权重及缓存复用、共享 FP32 推理入口。新 [联合 CI 46569138814](https://github.com/trade3403/gputocup/actions/runs/46569138814)、[构建 46569130834](https://github.com/trade3403/gputocup/actions/runs/46569130834)、[Qwen 46569138846](https://github.com/trade3403/gputocup/actions/runs/46569138846) 正在运行。R05 实体机尚未部署，须待原生 Worker 云 CI 通过并按私有仓库安全规范固定版本后执行，不得把云测试或合成计算当成真机验收。Linux 依赖系统 OpenSSL，模型导出仅测试准备环节用 Python。心跳、断线恢复、五台真实动态调度仍未验收。
+
+### 五机物理管理与存储验收（2026-12-01）
+
+- [真机管理 CI 46568589574](https://github.com/trade3403/gputocup-lab/actions/runs/46568589574) 成功：单 Linux Runner 管理五机，四个远程节点免密 SSH/SCP、文件 SHA256 验证通过；两台 Windows 工作目录已创建。尚非 Worker 推理验收。
+- 专用存储统一为 Linux `/data`、Windows `D:\\GPUtoCPU`，合计约2.46TiB（采集时）；运行时检测挂载点、盘符及可用容量，不允许静默回退系统盘。Linux fstab 重挂载和读写已验证，实际重启后挂载待验证。详细配置见私有仓库 `docs/REAL_CLUSTER.md`。
+- R05a [首次 CI 46568936027](https://github.com/trade3403/gputocup-lab/actions/runs/46568936027) 因真机无法连接 github.com:443 超时失败，未进入编译；已改为可信云 job 打包固定 PR54 源码，经 Actions artifact 分发及 SHA256 校验。R05a 仅后端自测，正式 Worker 仍与 A4 主线同步。
 
 ### 部署与测试执行规范
 
