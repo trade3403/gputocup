@@ -4,7 +4,9 @@ from huggingface_hub import HfApi,snapshot_download
 from d1_model_cache import MODELS,schema,plan,sha,jsonwrite,GIB
 out=pathlib.Path(sys.argv[1]);converter=pathlib.Path(sys.argv[2]).resolve()
 api=HfApi()
-for model in MODELS:
+selected=tuple(sys.argv[3:]) or MODELS
+assert all(x in MODELS for x in selected) and len(set(selected))==len(selected)
+for model in selected:
     repo="Qwen/"+model
     first=api.model_info(repo)
     rev=first.sha

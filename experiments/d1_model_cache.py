@@ -58,7 +58,10 @@ def plan(c,free,ram,context=4096,batch=128):
     feasible=pure or cpu+1024*MIB<=ram
     return dict(**s,weights_bytes=weights,kv_bytes=l*kv,kv_per_layer_bytes=kv,layer_bytes=layer,shared_bytes=shared,workspace_estimate_bytes=work,gpu_free_bytes=free,ram_available_bytes=ram,pure_gpu_fits=pure,initial_gpu_layers=layers,gpu_shared_bytes=gpu_shared,host_estimate_bytes=0 if pure else cpu,capacity_status="pure_gpu_candidate" if pure else ("hybrid_candidate" if feasible else "multi_node_or_replan_required"),context_tokens=context,prefill_chunk=batch,estimated_not_measured=True)
 def sha(p):
-    with open(p,"rb") as f:return hashlib.file_digest(f,"sha256").hexdigest()
+    h=hashlib.sha256()
+    with open(p,"rb") as f:
+        for block in iter(lambda:f.read(8*MIB),b""):h.update(block)
+    return h.hexdigest()
 def jsonwrite(p,obj):
     tmp=p.with_suffix(p.suffix+".tmp")
     tmp.write_text(json.dumps(obj,indent=2,sort_keys=True)+"\n",encoding="utf8");tmp.replace(p)
@@ -126,6 +129,15 @@ def cache_shard(repo,rev,x,root):
     if cached.is_file():
         need(cached.stat().st_size==x["size"] and sha(cached)==expected,"HF cached shard hash")
         return cached
+    # Inventory supplies verified local paths from existing caches. Do not copy a
+    # second original onto this filesystem just to convert it.
+    hints=root/"existing-sources.json"
+    if hints.is_file():
+        source=json.loads(hints.read_text()).get(expected)
+        if source:
+            source=pathlib.Path(source)
+            need(source.is_file() and source.stat().st_size==x["size"] and sha(source)==expected,"inventory cached shard mismatch")
+            return source
     part=root/(name+".partial")
     if part.exists():need(part.stat().st_size<=x["size"],"partial file too long")
     if not part.exists() or part.stat().st_size!=x["size"]:
@@ -155,8 +167,13 @@ def stage(meta,root):
         need(old.get("index_sha256")==native_index(root,old),"existing index hash")
         print("D1_F32_CACHE_REUSED",repo,rev,target.stat().st_size,flush=True);return old
     w=sum(x["bytes"] for x in t)
-    missing=sum(x["size"] for x in info["shards"] if not (root/x["name"]).exists())
-    need(shutil.disk_usage(root).free>=missing+w+2*GIB,"insufficient disk for verified full FP32 cache")
+    hints_path=root/"existing-sources.json"
+    hints=json.loads(hints_path.read_text()) if hints_path.is_file() else {}
+    missing=sum(max(0,x["size"]-((root/(x["name"]+".partial")).stat().st_size if (root/(x["name"]+".partial")).is_file() else 0)) for x in info["shards"] if not (root/x["name"]).exists() and x["sha256"] not in hints)
+    # Replacing only our own previous partial output does not need a second full allocation.
+    prior_partial=root/"model-f32.gguf.partial"
+    reusable=prior_partial.stat().st_size if prior_partial.is_file() else 0
+    need(shutil.disk_usage(root).free>=missing+max(0,w-reusable)+2*GIB,"insufficient disk for verified full FP32 cache")
     paths=[cache_shard(repo,rev,x,root) for x in info["shards"]]
     ix=index_shards(paths,t);header,kv=gguf_header(meta/"vocab.gguf",t)
     for a,b in [("block_count","layers"),("embedding_length","hidden"),("feed_forward_length","ffn"),("attention.head_count","heads"),("attention.head_count_kv","kv_heads")]:
@@ -180,6 +197,7 @@ def stage(meta,root):
         out.flush();os.fsync(out.fileno())
     need(sha(temp)==digest.hexdigest(),"GGUF readback hash")
     result=dict(model=repo,revision=rev,source=info,precision="FP32",architecture=s,weights_bytes=w,tensors=t,gguf_bytes=temp.stat().st_size,gguf_sha256=digest.hexdigest())
+    result["original_shards"]=[dict(name=x["name"],sha256=x["sha256"],size=x["size"],path=str(p)) for x,p in zip(info["shards"],paths)]
     result['index_sha256']=native_index(root,result)
     temp.replace(target);jsonwrite(manifest,result)
     print("D1_F32_CACHE_PASS",repo,rev,"tensors",len(t),"weights_bytes",w,"sha256",result["gguf_sha256"],flush=True)
