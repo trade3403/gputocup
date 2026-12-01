@@ -26,7 +26,7 @@ static std::string json_string(const std::string& s){
 static std::string node_list(const dashboard::Registry& registry){
  std::string out="{\"source\":\"verified_registry\",\"nodes\":[";bool first=true;
  for(const auto& v:registry.snapshot(dashboard::Clock::now())){const auto& n=v.inventory;if(!first)out+=",";first=false;
- out+="{\"id\":"+json_string(n.id)+",\"os\":"+json_string(n.os)+",\"online\":"+(v.online?"true":"false")+",\"last_seen_seconds\":"+std::to_string(v.age_seconds)+",\"cpu_threads\":"+std::to_string(n.threads)+",\"memory_total_bytes\":"+std::to_string(n.total)+",\"memory_available_bytes\":"+std::to_string(n.available)+"}";
+ out+="{\"id\":"+json_string(n.id)+",\"os\":"+json_string(n.os)+",\"online\":"+(v.online?"true":"false")+",\"enabled\":"+(v.enabled?"true":"false")+",\"last_seen_seconds\":"+std::to_string(v.age_seconds)+",\"cpu_threads\":"+std::to_string(n.threads)+",\"memory_total_bytes\":"+std::to_string(n.total)+",\"memory_available_bytes\":"+std::to_string(n.available)+"}";
  }return out+"]}";
 }
 static std::string overview(const dashboard::Registry& registry){
