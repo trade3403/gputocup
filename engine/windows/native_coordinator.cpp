@@ -45,7 +45,7 @@ int main(){try{
  std::cout<<"READY"<<std::endl;
  for(size_t i=0;i<count;++i){
  sockaddr_in peer{};socklen_t size=sizeof(peer);Socket conn{accept(listener.fd,reinterpret_cast<sockaddr*>(&peer),&size)};if(conn.fd<0)return 2;
- timeval tv{5,0};if(setsockopt(conn.fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv))||setsockopt(conn.fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv)))return 2;
+ timeval tv{distribute?300:5,0};if(setsockopt(conn.fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv))||setsockopt(conn.fd,SOL_SOCKET,SO_SNDTIMEO,&tv,sizeof(tv)))return 2;
  std::string a(32,0),b(32,0);io(conn.fd,a.data(),32,false);if(RAND_bytes(reinterpret_cast<unsigned char*>(b.data()),32)!=1)return 2;
  io(conn.fd,b.data(),32,true);put(conn.fd,proof(key,"server",a,b));
  unsigned char ack=verify(conn.fd,proof(key,"worker",a,b));io(conn.fd,&ack,1,true);if(!ack)return 3;
