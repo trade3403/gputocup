@@ -412,6 +412,83 @@ jobs:
             if ($LASTEXITCODE) { throw 'Mixed inference failed' }
           } finally { & $ts logout }
 
+  auto-linux:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install transformers==4.51.3
+          python experiments/export_qwen_native.py
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math engine/windows/qwen_mixed.cpp -o /tmp/mixed
+      - uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TS_AUTHKEY }}
+          hostname: auto-linux-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Serve model and execute automatic Linux peer
+        run: |
+          g++ -std=c++17 -O2 -pthread engine/windows/native_coordinator.cpp -lcrypto -o /tmp/coordinator
+          export GPUCPU_TEST_BIND="$(tailscale ip -4)"
+          export GPUCPU_TEST_KEY=$(printf '%064d' 0)
+          export GPUCPU_EXPECT_NODES=2 GPUCPU_PLAN_MODEL=1 GPUCPU_DISTRIBUTE=1
+          /tmp/coordinator > /tmp/coordinator.log 2>&1 &
+          server=$!
+          trap 'cat /tmp/coordinator.log; kill "$server" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            grep -q READY /tmp/coordinator.log && break
+            sleep 1
+          done
+          timeout 900 python experiments/auto_model_acceptance.py
+          wait "$server"
+          grep -q 'WEIGHTS_READY 1' /tmp/coordinator.log
+
+  auto-windows:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'dev/windows-worker'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /arch:AVX2 /DGPUCPU_EMBED_MIXED engine\windows\worker.cpp engine\windows\qwen_mixed.cpp /Fe:GPUtoCPU.exe
+      - shell: pwsh
+        run: |
+          choco install tailscale -y --no-progress
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Discover, download and execute Windows model
+        shell: pwsh
+        env:
+          TS_KEY: ${{ secrets.TS_AUTHKEY }}
+        run: |
+          $ts = "$env:ProgramFiles\Tailscale\tailscale.exe"
+          try {
+            & $ts up --auth-key=$env:TS_KEY --hostname=auto-win-${{ github.run_id }}-${{ github.run_attempt }}
+            if ($LASTEXITCODE) { throw 'VPN login failed' }
+            $env:GPUCPU_NODE_0 = (& $ts ip -4).Trim()
+            $env:GPUCPU_AUTHENTICATED_VPN = '1'
+            $env:PIPELINE_MODE = 'fused'
+            for ($i=0; $i -lt 120; $i++) {
+              $status = & $ts status --json | ConvertFrom-Json
+              $peer = $status.Peer.PSObject.Properties.Value | Where-Object { $_.HostName -eq 'auto-linux-${{ github.run_id }}-${{ github.run_attempt }}' } | Select-Object -First 1
+              if ($peer) { break }
+              Start-Sleep -Seconds 3
+            }
+            if (-not $peer) { throw 'Linux peer missing' }
+            $env:GPUCPU_NODE_1 = $peer.TailscaleIPs | Where-Object { $_ -notmatch ':' } | Select-Object -First 1
+            $env:GPUCPU_DISCOVERY_TARGET = $env:GPUCPU_NODE_1
+            $env:GPUCPU_TEST_KEY = '0' * 64
+            Start-Sleep -Seconds 20
+            & .\GPUtoCPU.exe --auto-join-model
+            if ($LASTEXITCODE) { throw 'Automatic inference failed' }
+          } finally { & $ts logout }
+
   memory-planner:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
