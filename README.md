@@ -759,3 +759,7 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - V8.2 [真机 CI 46599740224](https://github.com/trade3403/gputocup-lab/actions/runs/46599740224) 2/2通过。PC01 legacy/auto 3.91082/6.03835 tok/s，PC05 13.1502/13.1411 tok/s，首步0.212188/0.096972s；旧CPU SSE2回退逐位通过。单次结果，暂不统一替换内核。
 - V8.3 [源码 a0a2713](https://github.com/trade3403/gputocup/commit/a0a27134548e0498f0218d38a558b7da93650a66) FP32原地16通道权重重排、直接SIMD流式读取和绑定embedding兼容；[真机提交](https://github.com/trade3403/gputocup-lab/commit/98ca5efd3478ad978545b2c226c6953f0c054a7c)，[CI 46602099139](https://github.com/trade3403/gputocup-lab/actions/runs/46602099139) in_progress。保持FP32、原线程数和模型，记录实际加载及推理速度，默认row不变。性能待验收。
+
+
+- V8.3 [真机 CI 46602099139](https://github.com/trade3403/gputocup-lab/actions/runs/46602099139) 2/2通过。PC01 row/packed16 6.00999/5.75557 tok/s；PC05 13.2863/14.3784 tok/s，首步0.0991185/0.0809781s。FP32 5/5，误差不变。单次结果，按机器保留候选，不统一替换。
+- V8.4 [源码 74cfb0d](https://github.com/trade3403/gputocup/commit/74cfb0d3e0ebb949505cfcf1e29987c9c03e68ff)，相同模型、FP32、PC01四线程/PC05十二线程自主内核与OpenBLAS SGEMV/SGEMM真机比较，Windows固定官方0.3.30 x64校验包，不安装组件；Linux已装库，记录版本。保持原默认路径，OpenBLAS允许不同FP32累加顺序但必须参考5/5且max_abs<=0.001。[真机提交](https://github.com/trade3403/gputocup-lab/commit/be84ecb052cb2949ca907bbd6f9b77f10572615e)，[CI 46602877336](https://github.com/trade3403/gputocup-lab/actions/runs/46602877336) completed。性能待验收。
