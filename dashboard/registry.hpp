@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <set>
+#include <functional>
 namespace dashboard {
 using Clock=std::chrono::steady_clock;
 struct Inventory {std::string id,os; unsigned threads; std::uint64_t total,available;};
@@ -16,7 +17,9 @@ class Registry {
  std::map<std::string,Entry> entries;
  mutable std::mutex mutex;
  std::set<std::string> disabled;
+ std::function<bool(const std::set<std::string>&)> persist;
 public:
+ void configure_state(std::set<std::string> initial,std::function<bool(const std::set<std::string>&)> save){std::lock_guard<std::mutex> lock(mutex);disabled=std::move(initial);persist=std::move(save);}
  // Caller MUST verify peer identity and message integrity before invoking.
  bool record_verified(const Inventory& n,Clock::time_point now){
   std::lock_guard<std::mutex> lock(mutex);
@@ -38,13 +41,13 @@ public:
  bool set_enabled(const std::string& id,bool enabled){
   std::lock_guard<std::mutex> lock(mutex);
   if(!entries.count(id)&&!disabled.count(id))return false;
-  if(enabled)disabled.erase(id);else {if(disabled.size()>=1024&&!disabled.count(id))return false;disabled.insert(id);}return true;
+  auto next=disabled;if(enabled)next.erase(id);else {if(next.size()>=1024&&!next.count(id))return false;next.insert(id);}if(persist&&!persist(next))return false;disabled.swap(next);return true;
  }
  bool remove(const std::string& id){
   std::lock_guard<std::mutex> lock(mutex);
   if(!entries.count(id))return false;
   if(disabled.size()>=1024&&!disabled.count(id))return false;
-  disabled.insert(id);entries.erase(id);return true;
+  auto next=disabled;next.insert(id);if(persist&&!persist(next))return false;disabled.swap(next);entries.erase(id);return true;
  }
  // Retain offline inventory for one hour; never count it as online.
  void expire(Clock::time_point now){std::lock_guard<std::mutex> lock(mutex);for(auto it=entries.begin();it!=entries.end();){if(now>=it->second.seen&&now-it->second.seen>=std::chrono::hours(1))it=entries.erase(it);else ++it;}}
