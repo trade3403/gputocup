@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <cstring>
+#include <thread>
+#include <atomic>
 #include <fstream>
 #include <filesystem>
 #include <openssl/sha.h>
@@ -32,6 +34,14 @@ int main(){try{
  struct Session{int fd;std::string a,b;};std::vector<Session> sessions;
  bool distribute=std::getenv("GPUCPU_DISTRIBUTE")!=nullptr;
  if(distribute&&count<2)return 2;
+ std::atomic<bool> stop{false};
+ struct Discovery {std::atomic<bool>& stop;std::thread thread;~Discovery(){stop=true;if(thread.joinable())thread.join();}} discovery{stop,{}};
+ if(distribute)discovery.thread=std::thread([&]{
+ Socket udp{socket(AF_INET,SOCK_DGRAM,0)};sockaddr_in local{};local.sin_family=AF_INET;local.sin_port=htons(28832);local.sin_addr.s_addr=htonl(INADDR_ANY);
+ timeval tv{1,0};if(udp.fd<0||bind(udp.fd,reinterpret_cast<sockaddr*>(&local),sizeof(local))||setsockopt(udp.fd,SOL_SOCKET,SO_RCVTIMEO,&tv,sizeof(tv)))return;
+ while(!stop){char buf[128];sockaddr_in peer{};socklen_t len=sizeof(peer);auto n=recvfrom(udp.fd,buf,sizeof(buf),0,reinterpret_cast<sockaddr*>(&peer),&len);
+ if(n>0&&std::string(buf,n)=="GPUCPU_DISCOVER/1"){const std::string offer="GPUCPU_OFFER/1";sendto(udp.fd,offer.data(),offer.size(),0,reinterpret_cast<sockaddr*>(&peer),len);}}
+ });
  std::cout<<"READY"<<std::endl;
  for(size_t i=0;i<count;++i){
  sockaddr_in peer{};socklen_t size=sizeof(peer);Socket conn{accept(listener.fd,reinterpret_cast<sockaddr*>(&peer),&size)};if(conn.fd<0)return 2;
