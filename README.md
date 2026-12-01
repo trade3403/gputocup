@@ -799,3 +799,10 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - V9.3 [真机 CI 46610155731](https://github.com/trade3403/gputocup-lab/actions/runs/46610155731) 2/2成功，head/Attention中位13.6361/9.16005 tok/s（-32.825%），参考5/5，max_abs .000106096/.0000944138；Attention等待36.3201ms/token、远端计算7.38547ms，应用字节18052/1567780。正确性通过但不采用慢路径；历史最高V8.5 15.0605 tok/s。
 - V9.4 [源码 97861bf](https://github.com/trade3403/gputocup/commit/97861bfae92b5d537782295f0d5e11fc02c3c1db)，参考Gloo/MPICH/oneCCL源码和许可证，五台真机比较star/tree/ring AllReduce、ReduceScatter、AllGather及独立计算异步重叠；持久TCP、FP32可精确表示合成输入、896/16384/262144元素，warmup+5次。非主节点间通过PC01双SSH转发，结果只代表当前认证拓扑，不等于直连或整模型提速，不改生产Worker、不下载模型。[真机提交](https://github.com/trade3403/gputocup-lab/commit/41b95868f79c5ff1568f56b365bb5c73999966ac)，[CI 46611558185](https://github.com/trade3403/gputocup-lab/actions/runs/46611558185) in_progress。待实测。
+
+
+## V9.4 验收完成，A5 暂停推进（2026-12-01）
+
+- [CI 46611558185](https://github.com/trade3403/gputocup-lab/actions/runs/46611558185) 2/2成功，源码 `97861bfae92b5d537782295f0d5e11fc02c3c1db`，真机提交 `41b95868f79c5ff1568f56b365bb5c73999966ac`；Job 142517819224 / 142518096785，五rank FP32精确可表示合成数据校验通过。
+- 3584/65536/1048576字节，五次最慢rank中位ms：Star 3.4745/47.0013/716.5897，Tree 6.0879/57.4692/734.7563，Ring 9.0326/41.4557/603.70032；ReduceScatter 4.4009/22.161484/306.085，AllGather 4.3051/21.6727/302.8604。合成独立计算串行8.256597/51.011451/720.2561ms，异步4.859536/47.054/716.520259ms，分别1.69905/1.08410/1.00521倍。当前SSH经PC01中转的拓扑下，小消息Star、大消息Ring为候选，仅通信算子结论，不是模型速度；未测试直连或千兆链路，未证明升级网络即可获得目标速度。
+- V9.1–V9.4实验验收完成，FFN与Attention路径实测分别下降21.98%/32.83%，保留更快词表并行；历史双机中位15.0605 tok/s不变。后续优先考虑减少同步频率、实测网络协商速率和时延、提高本地计算/内存效率；五机AllReduce与双机根节点归约不能直接等同。20/30/40 tok/s未实现。用户要求暂停下一阶段，当前仅分析和记录，不提交V9.5代码或触发新CI，不影响独立D线。
