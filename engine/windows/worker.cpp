@@ -239,7 +239,13 @@ int worker_main(int argc,char**argv){
 #ifdef GPUCPU_EMBED_MIXED
 int mixed_model_main(int argc,char** argv);
 #endif
+#ifdef GPUCPU_EMBED_V98
+int v98_worker_main(int,char**);
+#endif
 int main(int argc,char** argv){
+#ifdef GPUCPU_EMBED_V98
+ if(argc>=2&&std::string(argv[1])=="--v98-model")return v98_worker_main(argc-1,argv+1);
+#endif
 #ifdef GPUCPU_EMBED_MIXED
  if(argc>=2&&std::string(argv[1])=="--model"){
  try{return mixed_model_main(argc-1,argv+1);}

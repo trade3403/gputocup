@@ -119,7 +119,13 @@ int join(const std::string& host,bool model){
  return rc;
 }
 }
+#ifdef GPUCPU_EMBED_V98
+int v98_worker_main(int,char**);
+#endif
 int main(int argc,char** argv){try{
+#ifdef GPUCPU_EMBED_V98
+ if(argc>=2&&std::string(argv[1])=="--v98-model")return v98_worker_main(argc-1,argv+1);
+#endif
  if(argc==2&&std::string(argv[1])=="--self-test"){
  inventory();std::vector<float> a(4096,1),w(4096,2),c(4096);
  cpu_native::strict_decode_fused({64,64,64},a.data(),w.data(),c.data());

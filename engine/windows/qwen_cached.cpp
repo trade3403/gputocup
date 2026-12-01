@@ -24,6 +24,9 @@ inline void backend_matmul(MatmulShape s,const float* a,const float* w,float* c,
 #include <iostream>
 #include <chrono>
 #include <cmath>
+#ifdef GPUCPU_MODEL_NAMESPACE
+namespace GPUCPU_MODEL_NAMESPACE {
+#endif
 using namespace cpu_native;
 using V=std::vector<float>;
 constexpr size_t D=896,H=14,K=2,A=64,F=4864,L=24;
@@ -136,3 +139,7 @@ std::cout << "FP32_NATIVE_THREADS=" << native_fp32_pool().threads() << std::endl
 #endif
 auto select=[&](size_t t){return mode=="blas"||(mode=="hybrid"&&t>1)?Backend::openblas:Backend::strict;};size_t vocab;double theta,eps;std::ifstream c("results/qwen/config.txt");if(!(c>>vocab>>theta>>eps)||vocab!=151936)return 2;auto load_start=std::chrono::steady_clock::now();std::vector<Layer> layers;for(size_t i=0;i<L;++i)layers.emplace_back(i);std::vector<Cache> caches(layers.size());auto run=[&](V x,size_t t){for(size_t i=0;i<layers.size();++i)x=block(std::move(x),layers[i],t,theta,eps,select(t),caches[i]);return x;};
 auto emb=read_matrix("model.embed_tokens.weight",vocab,D),norm=read("model.norm.weight",D);std::cout<<"V83_LOAD_SECONDS="<<std::chrono::duration<double>(std::chrono::steady_clock::now()-load_start).count()<<std::endl;std::ifstream f("results/qwen/tokens.txt");std::vector<int> ids;int id;while(f>>id){if(id<0||size_t(id)>=vocab)return 2;ids.push_back(id);}if(ids.size()<=5||ids.size()>64)return 2;size_t prompt=ids.size()-5;double total=0,maxerr=0;size_t bytes=0;for(uint32_t step=0;step<5;++step){size_t t=step?1:prompt,offset=step?prompt+step-1:0;auto start=std::chrono::steady_clock::now();V x(t*D);for(size_t i=0;i<t;++i)copy_embedding(emb,size_t(ids[offset+i]),x.data()+i*D);x=run(std::move(x),t);V last(x.end()-D,x.end());last=rms(last,norm,eps);auto y=mm(last,emb,1,D,vocab,select(1));double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();if(step)total+=sec;auto ref=read("ref"+std::to_string(step),vocab);for(size_t i=0;i<vocab;++i){double e=std::abs(double(y[i])-ref[i]);maxerr=std::max(maxerr,e);if(!std::isfinite(y[i])||e>0.03+0.001*std::abs(ref[i]))return 1;}if(int(std::max_element(y.begin(),y.end())-y.begin())!=ids[prompt+step])return 3;std::cout<<"step="<<step<<" seconds="<<sec<<std::endl;}std::cout<<"mode="<<mode<<" matched_tokens=5 max_abs="<<maxerr<<" cached_decode_tokens_per_second="<<4/total<<" wire_application_bytes="<<bytes<<std::endl;return 0;}
+
+#ifdef GPUCPU_MODEL_NAMESPACE
+}
+#endif
