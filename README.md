@@ -860,3 +860,7 @@ Run 46679094511 passed; native 256/512/1024 decode 8.333856/7.733683/6.493533 to
 
 ## D1.5e AVX2 accepted / GEMV candidate
 Run 46696024259 passed: native 8.907776/8.611481/8.315300 tok/s at 256/512/1024 vs llama hybrid 7.249299/7.133237/7.109379; max error 0.000308991, 1025/1025 matches. CPU prefix 330.810s, attention 23.609s. Next candidate c418325c56969e290193b77838bbfad01650e409 uses 12-thread native GEMV and fused row dispatch, OpenBLAS fallback and prefill GEMM retained. Per-call thread creation is a performance risk; candidate not accepted until measured. Workflow 06e028220acd425f4e2609a24a6fec74ecfd44f9; https://github.com/trade3403/gputocup-lab/actions/runs/46715506974.
+
+
+## D1.5e selection / D1.5f GPU warp
+Run 46715506974 passed precision (1025/1025, max error 0.000304222) but native GEMV 7.316014/7.135394/6.919346 tok/s loses to accepted AVX2+OpenBLAS 8.907776/8.611481/8.315300. Reject candidate for default; retain accepted CPU baseline. D1.5f candidate b28fe991b63f0efd180802bf12f77e1725275536 replaces shared tree attention reduction with warp shuffle, FP32 strict, cuBLAS projections unchanged. Workflow 278a104efc768b1e659f4eee1bdbaf19be4e4167; https://github.com/trade3403/gputocup-lab/actions/runs/46728373506.
