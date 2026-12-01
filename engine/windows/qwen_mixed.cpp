@@ -96,7 +96,6 @@ int main(int argc,char** argv){
 #ifdef _WIN32
  WSADATA ws{};if(WSAStartup(MAKEWORD(2,2),&ws))return 2;
 #endif
- configure_blas_threads(1);
  if(argc>=3&&(std::string(argv[1])=="plan"||std::string(argv[1])=="plan-bytes")){
  try {
  bool live=std::string(argv[1])=="plan-bytes";
@@ -112,7 +111,7 @@ int main(int argc,char** argv){
  auto plan=plan_nodes(nodes,std::vector<double>(nodes.size()-1,0.5));for(auto e:plan.ends)std::cout<<e<<" ";std::cout<<std::endl;return 0;
  }catch(const std::exception& e){std::cerr<<"planning rejected: "<<e.what()<<std::endl;return 2;}
  }
- if(argc<3)return 2;size_t rank=std::stoul(argv[1]);std::vector<size_t> ends;for(int i=2;i<argc;++i)ends.push_back(std::stoul(argv[i]));if(ends.size()==1)ends.push_back(L);if(rank>=ends.size()||ends.back()!=L||!ends.front())return 2;for(size_t i=1;i<ends.size();++i)if(ends[i]<=ends[i-1])return 2;
+ if(argc<3)return 2;configure_blas_threads(1);std::cout<<"FP32_NATIVE_THREADS="<<native_fp32_pool().threads()<<std::endl;size_t rank=std::stoul(argv[1]);std::vector<size_t> ends;for(int i=2;i<argc;++i)ends.push_back(std::stoul(argv[i]));if(ends.size()==1)ends.push_back(L);if(rank>=ends.size()||ends.back()!=L||!ends.front())return 2;for(size_t i=1;i<ends.size();++i)if(ends[i]<=ends[i-1])return 2;
  size_t vocab;double theta,eps;std::ifstream c("results/qwen/config.txt");if(!(c>>vocab>>theta>>eps)||vocab!=151936)return 2;
  std::vector<Layer> layers;for(size_t i=rank?ends[rank-1]:0;i<ends[rank];++i)layers.emplace_back(i);std::vector<Cache> caches(layers.size());
  auto run=[&](V x,size_t t){for(size_t i=0;i<layers.size();++i)x=block(std::move(x),layers[i],t,theta,eps,Backend::strict,caches[i]);return x;};

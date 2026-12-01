@@ -1,0 +1,51 @@
+name: V8.1 native FP32 parallel kernel
+on:
+  push:
+    branches: [dev/physical-fp32-parallel]
+    paths: ['engine/native/fp32_parallel.hpp','engine/windows/qwen_cached.cpp','tests/fp32_parallel_test.cpp','.github/workflows/physical-fp32-parallel.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Strict bitwise parity portable and native
+        run: |
+          set -euo pipefail
+          for isa in -march=x86-64 -march=native; do
+            g++ -std=c++17 -O3 "$isa" -ffp-contract=off -fno-fast-math -pthread tests/fp32_parallel_test.cpp -o /tmp/parallel-test
+            /tmp/parallel-test
+          done
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math -pthread -DGPUCPU_NATIVE_ONLY engine/windows/qwen_cached.cpp -o /tmp/qwen_single
+          g++ -std=c++17 -O3 -march=native -ffp-contract=off -fno-fast-math -pthread engine/windows/qwen_mixed.cpp -o /tmp/qwen_mixed
+      - name: Address and undefined behavior sanitizer
+        run: |
+          g++ -std=c++17 -O1 -g -march=x86-64 -ffp-contract=off -fno-fast-math -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie tests/fp32_parallel_test.cpp -o /tmp/parallel-asan
+          /tmp/parallel-asan
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile portable native and verify strict parity
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise tests\fp32_parallel_test.cpp /Fe:parallel-test.exe
+          if errorlevel 1 exit /b 1
+          parallel-test.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /DGPUCPU_NATIVE_ONLY engine\windows\qwen_cached.cpp /Fe:qwen_single.exe
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /O2 /MT /EHsc /fp:precise /DGPUCPU_EMBED_MIXED engine\windows\worker.cpp engine\windows\qwen_mixed.cpp /Fe:GPUtoCPU.exe
+          if errorlevel 1 exit /b 1
+          GPUtoCPU.exe --self-test
+          if errorlevel 1 exit /b 1
