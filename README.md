@@ -884,3 +884,7 @@ User-approved order: D1.5h -> D1.5l -> D1.5k -> D1.5i -> D1.5j -> D1.5m -> D1.5n
 
 ### Revised D1 performance targets
 PC05 Qwen2.5-1.5B, 1024-token continuous decode, FP32 compute: measured llama.cpp hybrid 7.1094 tok/s, accepted native 8.3153 tok/s. Research milestones 12, 15, 20 and stretch 30 tok/s; not achieved or guaranteed. Retain user-approved h/l/k/i/j/m/n/o order and postpone 3B/7B.
+
+
+## D1.5h result / D1.5l first integrated candidate
+46753318525 passed precision 1025/1025, max error 0.00030899; CPU compact scratch expansion 1203.05s, 2.1856 tok/s, peak RSS 9211793408 bytes; reject scratch expansion default. D1.5l candidate 4ec4a78289fce4548e6cbd5bc5545bc203514930: exact BF16 matrix packing, warp per output row, register FP32 expansion, FP32 reduction, 28 GPU transformer layers plus output, CPU embedding gather remains. Norm/bias and KV FP32. No full GPU FP32 matrix copy. First integrated test, not optimized prefill; compare prior FP32 oracle. Workflow e390449a4cd20d5e81f027162b779c20e2d51696; https://github.com/trade3403/gputocup-lab/actions/runs/46764945987.
