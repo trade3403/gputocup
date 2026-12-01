@@ -39,6 +39,7 @@ int discover(bool local,std::string* candidate=nullptr){
  setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
  sockaddr_in dst{};dst.sin_family=AF_INET;dst.sin_port=htons(28832);
  dst.sin_addr.s_addr=htonl(local?INADDR_LOOPBACK:INADDR_BROADCAST);
+ if(!local){char target[64]{};if(GetEnvironmentVariableA("GPUCPU_DISCOVERY_TARGET",target,sizeof(target))&&inet_pton(AF_INET,target,&dst.sin_addr)!=1){closesocket(fd);WSACleanup();return 7;}}
  const std::string query="GPUCPU_DISCOVER/1";
  int rc=7;
  if(sendto(fd,query.data(),int(query.size()),0,reinterpret_cast<sockaddr*>(&dst),sizeof(dst))==int(query.size())){
@@ -118,7 +119,7 @@ int authenticated_local(const char* host="127.0.0.1",bool report=false,bool task
  WSADATA w{};if(WSAStartup(MAKEWORD(2,2),&w))return 14;
  SOCKET fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
  sockaddr_in addr{};addr.sin_family=AF_INET;addr.sin_port=htons(28833);if(inet_pton(AF_INET,host,&addr.sin_addr)!=1){if(fd!=INVALID_SOCKET)closesocket(fd);WSACleanup();return 16;}
- DWORD timeout=5000;int rc=15;
+ DWORD timeout=model?300000:5000;int rc=15;
  if(fd!=INVALID_SOCKET){
  setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
  setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,reinterpret_cast<const char*>(&timeout),sizeof(timeout));
@@ -187,6 +188,7 @@ int worker_main(int argc,char**argv){
  <<"available_bytes="<<m.ullAvailPhys<<"\n"
  <<"suggested_budget_bytes="<<(m.ullAvailPhys/4*3)<<"\n";
  #ifdef GPUCPU_EMBED_MIXED
+ if(argc==2&&std::string(argv[1])=="--auto-join-model"){std::string peer;int rc=discover(false,&peer);return rc?rc:authenticated_local(peer.c_str(),true,false,true);}
  if(argc==3&&std::string(argv[1])=="--auto-model")return authenticated_local(argv[2],true,false,true);
  #endif
  if(argc==3&&std::string(argv[1])=="--task-test")return authenticated_local(argv[2],true,true);
