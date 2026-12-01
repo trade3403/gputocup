@@ -3,6 +3,32 @@
 > **研发接续入口 / Project handoff** · 状态快照：2026-11-29  
 > 此 README 是跨会话接续研发的入口，不是实时状态仪表盘。每次恢复任务时先查询下方 CI 的最新结果和对应分支源码；不要把历史快照当成当前状态。
 
+## 真机部署、局域网与实际性能测试（2026-12-01）
+
+**接续入口：** 真机验证独立于云 CI，使用私有测试仓库 [gputocup-lab](https://github.com/trade3403/gputocup-lab)。物理节点地址、SSH 配置及详细硬件清单仅保留在私有仓库，不在公开首页披露。
+
+| 阶段 | 任务 | 状态 |
+|---|---|---|
+| R03 | 三台 Linux 真机资源、编译工具、Runner 与 SSH 联合检查 | [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46563705311) |
+| R04 | 基础 FP32、AVX、FMA3 实际编译运行 | [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46563826972)，8 项成功；不支持的 FMA 自动跳过 |
+| R05 | 正式 Linux C++ 后端编译、分发、Worker 接入及远程计算 | 待提交 |
+| R06 | Windows 原生 Worker 接入 | 待验证 |
+| R07 | 五台异构物理机 FP32 模型推理及数值对照 | 待验证 |
+| R08 | 动态资源识别、自动分片与调度 | 待验证 |
+| R09 | 真实 LAN 与模型性能测试 | 待验证 |
+| R10 | 固化性能基线、部署及回归流程 | 待验证 |
+
+### 部署与测试执行规范
+
+- Linux 候选底仓：PR #54、`dev/native-model-acceptance`，固定 commit `e77678421db19f4865ce512de83d0518d2118785`；该版本关联的十项云 CI 已通过，但不等于物理 LAN 验收。Windows 候选为 PR #55，部署前核对最新源码和 CI。
+- 由私有仓库可信 workflow 在物理 Runner 上拉取经审查的固定源码版本；先检查 OpenBLAS 依赖，分别按目标 CPU 编译，运行 `engine/native/backend/CMakeLists.txt` 的后端测试，再分发并启动正式计算程序。不得将公开 PR 的任意代码直接交给物理 Runner 执行。禁止重复编写模拟 Worker 代替正式实现。
+- 现有 LAN 入口为 `experiments/replay_qwen_native_lan.cpp`、`experiments/replay_gpt2_lan.cpp`，规划器为 `engine/native/multinode_planner.hpp`。现有协议要求认证私有 VPN；SSH 免密不等于推理认证。跨机推理前必须落实认证及防火墙，不得仅设置 VPN 声明变量绕过检查。
+- 三台 Linux 的基础 FP32/AVX 已验证，两台支持 FMA3，均不支持 AVX2；实际后端仍须验证。运行时自动检测 CPU、可用内存与网络，不硬编码内存容量。模型导出可使用现有 Python 工具，正式推理保持 C++ FP32，不量化。
+- LAN 测试：双向 TCP 吞吐、RTT、丢包、重传、不同消息尺寸、并发与实际激活传输；保留现有百兆网络，先用实测判断瓶颈，不预先要求购买硬件。
+- 性能测试：同版本模型、相同输入和精度，对照单机与三/五节点；记录 prefill、首 token 延迟、decode tok/s、总耗时、每节点峰值 RSS、实际通信字节及耗时、CPU 利用率、数值误差和 token 一致性。至少三次重复，区分模型加载与稳态计算，记录硬件和线程配置；失败保留日志，禁止用云 CI 或合成测试冒充真机模型性能。
+- 每次恢复研发先查上一批实际 Run ID、Job 与完整日志；通过则分析指标并进入下一阶段，失败则按原因修复。每次提交返回实际 commit、Run ID、状态及结果；尚未生成 Run ID 时明确说明。同步维护本首页和私有测试仓库记录。
+
+
 ## 1. 项目目标与约束
 
 - 利用已有的 8GB / 16GB / 32GB x86 普通电脑，纯 CPU、局域网分布式计算，不购买 GPU。
