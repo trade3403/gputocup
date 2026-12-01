@@ -1,7 +1,7 @@
 #pragma once
 #include "fp32_fused_decode.hpp"
 #ifdef GPUCPU_RUNTIME_SIMD
-#include "fp32_runtime_simd.hpp"
+#include "fp32_packed16_runtime.hpp"
 #endif
 #include <condition_variable>
 #include <cstdlib>
@@ -14,7 +14,7 @@ namespace cpu_native {
 // Persistent workers; partition disjoint output channels, never split K.
 // The caller owns all arrays until run() returns. One in-flight operation per pool.
 class StrictFp32Pool {
-    struct Task { MatmulShape s{}; const float* a=nullptr; const float* w=nullptr; float* c=nullptr; };
+    struct Task { MatmulShape s{}; const float* a=nullptr; const float* w=nullptr; float* c=nullptr; bool packed=false; };
     size_t count_;
     std::vector<std::thread> workers_;
     std::mutex submit_, state_;
@@ -34,6 +34,7 @@ class StrictFp32Pool {
         if(first==last)return;
         const size_t begin=first*16, end=last==blocks?s.n:last*16;
 #ifdef GPUCPU_RUNTIME_SIMD
+        if(t.packed){strict_packed16_slice(s,t.a,t.w,t.c,begin,end);return;}
         if(runtime_isa()!=RuntimeIsa::legacy){runtime_strict_slice(s,t.a,t.w,t.c,begin,end);return;}
 #endif
         for(size_t row=0;row<s.m;++row) {
@@ -76,17 +77,23 @@ public:
     StrictFp32Pool(const StrictFp32Pool&)=delete;
     StrictFp32Pool& operator=(const StrictFp32Pool&)=delete;
     size_t threads() const noexcept{return count_;}
-    void run(MatmulShape s,const float* a,const float* w,float* c){
+    void run(MatmulShape s,const float* a,const float* w,float* c,bool packed=false){
         validate_shape(s);if(!a||!w||!c)throw std::invalid_argument("null");
+#ifdef GPUCPU_RUNTIME_SIMD
+        if(packed&&(s.n%16||runtime_isa()==RuntimeIsa::legacy))throw std::invalid_argument("packed16 requires SSE2 or AVX and N divisible by 16");
+#else
+        if(packed)throw std::invalid_argument("packed16 not compiled");
+#endif
         std::lock_guard<std::mutex> submit(submit_);
         // Avoid dispatching tiny projections. Multiplication s.n*s.k is validated.
         if(count_==1||s.n<32||s.n*s.k<262144/s.m){
 #ifdef GPUCPU_RUNTIME_SIMD
+            if(packed){strict_packed16_slice(s,a,w,c,0,s.n);return;}
             if(runtime_isa()!=RuntimeIsa::legacy){runtime_strict_slice(s,a,w,c,0,s.n);return;}
 #endif
             strict_decode_fused(s,a,w,c);return;
         }
-        Task t{s,a,w,c};
+        Task t{s,a,w,c,packed};
         {
             std::lock_guard<std::mutex> lock(state_);
             task_=t;error_=nullptr;pending_=count_-1;++generation_;

@@ -40,3 +40,32 @@ void strict_avx_slice(MatmulShape s,const float* a,const float* w,float* c,size_
     _mm256_zeroupper();
 }
 }
+
+namespace cpu_native {
+template<size_t R>
+static void packed16_avx_rows(MatmulShape s,const float* a,const float* b,float* c,size_t i,size_t j){
+    __m256 acc[R][2];
+    for(size_t r=0;r<R;++r){acc[r][0]=_mm256_setzero_ps();acc[r][1]=_mm256_setzero_ps();}
+    for(size_t k=0;k<s.k;++k){
+        const auto b0=_mm256_loadu_ps(b+k*16),b1=_mm256_loadu_ps(b+k*16+8);
+        for(size_t r=0;r<R;++r){
+            const auto x=_mm256_set1_ps(a[(i+r)*s.k+k]);
+            acc[r][0]=_mm256_add_ps(acc[r][0],_mm256_mul_ps(x,b0));
+            acc[r][1]=_mm256_add_ps(acc[r][1],_mm256_mul_ps(x,b1));
+        }
+    }
+    for(size_t r=0;r<R;++r){
+        _mm256_storeu_ps(c+(i+r)*s.n+j,acc[r][0]);_mm256_storeu_ps(c+(i+r)*s.n+j+8,acc[r][1]);
+    }
+}
+void strict_packed16_avx(MatmulShape s,const float* a,const float* w,float* c,size_t begin,size_t end){
+    for(size_t j=begin;j<end;j+=16){
+        const float* b=w+j*s.k;
+        size_t i=0;
+        for(;s.m-i>=4;i+=4)packed16_avx_rows<4>(s,a,b,c,i,j);
+        for(;s.m-i>=2;i+=2)packed16_avx_rows<2>(s,a,b,c,i,j);
+        if(i<s.m)packed16_avx_rows<1>(s,a,b,c,i,j);
+    }
+    _mm256_zeroupper();
+}
+}
