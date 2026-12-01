@@ -841,3 +841,6 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 - Final 0.5B long benchmark (512 prompt + 1024 decode): native 45.4584 vs llama.cpp 76.8004 token/s, 1025 matching outputs and max absolute logit error 0.000314. Further 0.5B optimization paused in favor of 1.5B, then 3B and 7B.
 
 - D1.5b CI 46666691234: generic CUDA build and Windows build passed; real PC05 1.5B FP32 model deployment and native tensor verification passed. Strict CPU graph audit rejected a GPU compute fallback despite zero weight offload. CPU-only device selection corrected in `77f9ab3be22c5f3522f297a3f724be5e1cd3bc70`; retry CI 46674848195 in_progress, reuse verified model. No speed result yet.
+
+- D1.5b accepted, CI 46674848195: Qwen2.5-1.5B FP32 llama.cpp CPU 4.92059437 tok/s, CUDA hybrid (18 layers) 7.79523971 tok/s, 32 prompt + 128 decode, context capacity 4096, one warmup and three measured trials. All 129 outputs matched; max absolute logit difference 3.051757812e-05. Prefill .4117534s CPU vs .5505881s hybrid. These are baseline measurements, not native engine results.
+- D1.5c native runtime-shape executor source `90e0c6127c92db881537778626a1bf58673300d0`, private CI 46677017655 in_progress. Mapped CPU prefix, GPU-resident suffix and output projection, full FP32 CPU trace validation. No performance claim before physical acceptance.
