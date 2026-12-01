@@ -5,7 +5,7 @@ layout(set=0,binding=1,std430) readonly buffer B {float b[];};
 layout(set=0,binding=2,std430) writeonly buffer C {float outv[];};
 layout(push_constant) uniform Params {int op; int n; int k; int count;} p;
 void main(){
- int i=int(gl_GlobalInvocationID.x);if(i>=p.count)return;
+ int i=int(gl_GlobalInvocationID.x+gl_GlobalInvocationID.y*gl_NumWorkGroups.x*gl_WorkGroupSize.x);if(i>=p.count)return;
  int n=p.n,k=p.k; precise float z=0.0;
  if(p.op==0){int r=i/n,c=i%n;for(int t=0;t<k;t++)z+=a[r*k+t]*b[t*n+c];}
  else if(p.op==1){for(int t=0;t<k;t++)z+=a[i*k+t]*b[t];}
