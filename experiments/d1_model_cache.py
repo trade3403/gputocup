@@ -132,6 +132,16 @@ def cache_shard(repo,rev,x,root):
         subprocess.run(["curl","--fail","--location","--retry","4","--retry-delay","3","--connect-timeout","30","--continue-at","-","--output",str(part),f"https://huggingface.co/{repo}/resolve/{rev}/{name}"],check=True)
     need(part.stat().st_size==x["size"] and sha(part)==expected,"source shard SHA256/size mismatch")
     part.replace(dest);return dest
+def native_index(root,result):
+    a=result["architecture"];t=result["tensors"]
+    line=" ".join(str(a[k]) for k in ("hidden","ffn","layers","heads","kv_heads","head_dim","vocab"))
+    line+=" "+str(int(a["tied"]))+" "+str(a["theta"])+" "+str(a["eps"])+" "+str(a["context"])
+    lines=["D1FP32INDEX1",line,str(len(t))]
+    for x in t:
+        lines.append(" ".join([x["name"],str(x["offset"]),str(x["bytes"]),str(len(x["shape"])),*[str(d) for d in x["shape"]]]))
+    dest=root/"model-f32.index"
+    tmp=dest.with_suffix(".tmp");tmp.write_text("\n".join(lines)+"\n",encoding="ascii");tmp.replace(dest)
+    return sha(dest)
 def stage(meta,root):
     info=json.loads((meta/"source.json").read_text());repo=info["repo"];rev=info["revision"]
     need(repo in ["Qwen/"+m for m in MODELS] and re.fullmatch("[a-f0-9]{40}",rev),"model provenance")
@@ -141,6 +151,8 @@ def stage(meta,root):
     if target.exists() or manifest.exists():
         need(target.is_file() and manifest.is_file(),"incomplete prior cache; inspect before repair")
         old=json.loads(manifest.read_text());need(old["revision"]==rev and old["source"]==info and old["gguf_sha256"]==sha(target),"existing GGUF mismatch")
+        need(old["architecture"]==s and old["weights_bytes"]==sum(x["bytes"] for x in t),"existing cache architecture")
+        need(old.get("index_sha256")==native_index(root,old),"existing index hash")
         print("D1_F32_CACHE_REUSED",repo,rev,target.stat().st_size,flush=True);return old
     w=sum(x["bytes"] for x in t)
     missing=sum(x["size"] for x in info["shards"] if not (root/x["name"]).exists())
@@ -168,6 +180,7 @@ def stage(meta,root):
         out.flush();os.fsync(out.fileno())
     need(sha(temp)==digest.hexdigest(),"GGUF readback hash")
     result=dict(model=repo,revision=rev,source=info,precision="FP32",architecture=s,weights_bytes=w,tensors=t,gguf_bytes=temp.stat().st_size,gguf_sha256=digest.hexdigest())
+    result['index_sha256']=native_index(root,result)
     temp.replace(target);jsonwrite(manifest,result)
     print("D1_F32_CACHE_PASS",repo,rev,"tensors",len(t),"weights_bytes",w,"sha256",result["gguf_sha256"],flush=True)
     return result
