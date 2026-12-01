@@ -844,3 +844,6 @@ PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selec
 
 - D1.5b accepted, CI 46674848195: Qwen2.5-1.5B FP32 llama.cpp CPU 4.92059437 tok/s, CUDA hybrid (18 layers) 7.79523971 tok/s, 32 prompt + 128 decode, context capacity 4096, one warmup and three measured trials. All 129 outputs matched; max absolute logit difference 3.051757812e-05. Prefill .4117534s CPU vs .5505881s hybrid. These are baseline measurements, not native engine results.
 - D1.5c native runtime-shape executor source `90e0c6127c92db881537778626a1bf58673300d0`, private CI 46677017655 in_progress. Mapped CPU prefix, GPU-resident suffix and output projection, full FP32 CPU trace validation. No performance claim before physical acceptance.
+
+- D1.5c accepted CI 46677017655: native 1.5B FP32 hybrid 9.113453172 tok/s, 16.91% above the tested llama.cpp 18-layer hybrid configuration (different output placement), median prefill .2823268s, 129/129 matched outputs, max absolute logit error .0000536441803. CPU prefix dominates internal timing. No asynchronous overlap demonstrated.
+- D1.5d long test source `41a2f4433ac3b0860b46956cfa7294fef4d9c578`, private CI 46678157545 in_progress; CPU/llama hybrid/native 1024 decode with cumulative 256/512/1024 checkpoints, FP32 full-logit validation. Context capacity 4096, actual sequence 1056. Results pending.
