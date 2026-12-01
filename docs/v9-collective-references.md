@@ -1,0 +1,7 @@
+# V9.4 collective communication reference review
+
+- [Gloo allreduce.cc](https://github.com/pytorch/gloo/blob/main/gloo/allreduce.cc), BSD-3-Clause: chunked ring, segmented send/receive/reduction overlap.
+- [MPICH reduce-scatter/allgather](https://github.com/pmodels/mpich/blob/main/src/mpi/coll/allreduce/allreduce_intra_reduce_scatter_allgather.c), Argonne permissive COPYRIGHT: recursive halving/doubling and non-power-of-two handling.
+- [oneCCL allreduce.cpp](https://github.com/uxlfoundation/oneCCL/blob/master/src/coll/algorithms/allreduce/allreduce.cpp), Apache-2.0 with third-party exceptions: ring reduce-scatter followed by allgather, recursive doubling and segment sizing.
+
+No upstream implementation copied; reuse existing authenticated V9.1 socket helpers. Five ranks, root star, binary tree, ring, ring reduce-scatter and allgather isolated; persistent sender for bidirectional ring. FP32 exact representable deterministic operands and every expected output checked. Unequal chunk sizes supported. Serial vs overlap uses independent synthetic FP32 work and includes async task creation cost, not model inference. All non-root-to-non-root edges are relayed by PC01 using two SSH tunnels: benchmark measures actual available authenticated topology, not direct physical ring/tree or upstream library performance. Test 896,16384,262144 elements, warmup+5 trials, max rank duration per trial and median. No model download, no production changes. This experiment selects candidates for later integration; no claim of model acceleration.
