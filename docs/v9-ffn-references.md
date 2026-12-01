@@ -1,0 +1,5 @@
+# V9.2 FFN tensor parallel references
+
+- Distributed Llama: https://github.com/b4rtaz/distributed-llama/blob/main/src/graphs/llama-graph.cpp (MIT; reviewed row/column slices w1/w3/w2 and per-block sync).
+- Megatron-LM: https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/tensor_parallel/layers.py and https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/transformer/mlp.py (repository LICENSE is BSD-style unless otherwise noted; reviewed ColumnParallelLinear, RowParallelLinear, gated MLP and reduction). 
+- Reuse own existing FP32 runtime and V8.5 authenticated loopback protocol; no external implementation copied, no PyTorch dependency. Two-node prototype, not general collective runtime. Split FP32 gate/up outputs and matching down inputs; partial outputs are added, so summation order changes. Compare complete model greedy token IDs and every reference logit at max absolute error <=0.001. Keep best measured path; do not require speedup for correctness acceptance. V9.4 handles collective selection.
