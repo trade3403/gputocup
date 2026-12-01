@@ -1,6 +1,8 @@
 #pragma once
 #include "fp32_parallel.hpp"
 #include <vector>
+#include <cstdint>
+#include <cstddef>
 namespace cpu_native {
 // Single image NCHW, OIHW 3x3 weights, stride 1 / zero padding 1.
 // K order is input channel, kernel row, kernel column (strict FP32).
