@@ -1,10 +1,11 @@
 #include <string>
+#include <iostream>
 #ifdef GPUCPU_NATIVE_ONLY
-#include "../native/fp32_fused_decode.hpp"
+#include "../native/fp32_parallel.hpp"
 namespace cpu_native {
 enum class Backend { strict, openblas };
-inline void configure_blas_threads(int) {}
-inline void backend_matmul(MatmulShape s,const float* a,const float* w,float* c,Backend){strict_decode_fused(s,a,w,c);}
+inline void configure_blas_threads(int) { std::cout << "FP32_NATIVE_THREADS=" << native_fp32_pool().threads() << std::endl; }
+inline void backend_matmul(MatmulShape s,const float* a,const float* w,float* c,Backend){parallel_strict_fp32(s,a,w,c);}
 }
 #else
 #include "../native/fp32_backend.hpp"
@@ -30,4 +31,4 @@ int main(int argc,char** argv){std::string mode=argc>1?argv[1]:"native";if(mode!
 if(mode!="native")return 2;
 #endif
 configure_blas_threads(1);auto select=[&](size_t t){return mode=="blas"||(mode=="hybrid"&&t>1)?Backend::openblas:Backend::strict;};size_t vocab;double theta,eps;std::ifstream c("results/qwen/config.txt");if(!(c>>vocab>>theta>>eps)||vocab!=151936)return 2;std::vector<Layer> layers;for(size_t i=0;i<L;++i)layers.emplace_back(i);std::vector<Cache> caches(layers.size());auto run=[&](V x,size_t t){for(size_t i=0;i<layers.size();++i)x=block(std::move(x),layers[i],t,theta,eps,select(t),caches[i]);return x;};
-auto emb=read("model.embed_tokens.weight",vocab*D),norm=read("model.norm.weight",D);std::ifstream f("results/qwen/tokens.txt");std::vector<int> ids;int id;while(f>>id){if(id<0||size_t(id)>=vocab)return 2;ids.push_back(id);}if(ids.size()<=5||ids.size()>64)return 2;size_t prompt=ids.size()-5;double total=0,maxerr=0;size_t bytes=0;for(uint32_t step=0;step<5;++step){size_t t=step?1:prompt,offset=step?prompt+step-1:0;auto start=std::chrono::steady_clock::now();V x(t*D);for(size_t i=0;i<t;++i)std::copy_n(emb.data()+size_t(ids[offset+i])*D,D,x.data()+i*D);x=run(std::move(x),t);V last(x.end()-D,x.end());last=rms(last,norm,eps);auto y=mm(last,emb,1,D,vocab,select(1));double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();if(step)total+=sec;auto ref=read("ref"+std::to_string(step),vocab);for(size_t i=0;i<vocab;++i){double e=std::abs(double(y[i])-ref[i]);maxerr=std::max(maxerr,e);if(!std::isfinite(y[i])||e>0.03+0.001*std::abs(ref[i]))return 1;}if(int(std::max_element(y.begin(),y.end())-y.begin())!=ids[prompt+step])return 3;std::cout<<"step="<<step<<" seconds="<<sec<<std::endl;}std::cout<<"mode="<<mode<<" matched_tokens=5 max_abs="<<maxerr<<" cached_decode_tokens_per_second="<<4/total<<" wire_application_bytes="<<bytes<<std::endl;}
+auto emb=read("model.embed_tokens.weight",vocab*D),norm=read("model.norm.weight",D);std::ifstream f("results/qwen/tokens.txt");std::vector<int> ids;int id;while(f>>id){if(id<0||size_t(id)>=vocab)return 2;ids.push_back(id);}if(ids.size()<=5||ids.size()>64)return 2;size_t prompt=ids.size()-5;double total=0,maxerr=0;size_t bytes=0;for(uint32_t step=0;step<5;++step){size_t t=step?1:prompt,offset=step?prompt+step-1:0;auto start=std::chrono::steady_clock::now();V x(t*D);for(size_t i=0;i<t;++i)std::copy_n(emb.data()+size_t(ids[offset+i])*D,D,x.data()+i*D);x=run(std::move(x),t);V last(x.end()-D,x.end());last=rms(last,norm,eps);auto y=mm(last,emb,1,D,vocab,select(1));double sec=std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count();if(step)total+=sec;auto ref=read("ref"+std::to_string(step),vocab);for(size_t i=0;i<vocab;++i){double e=std::abs(double(y[i])-ref[i]);maxerr=std::max(maxerr,e);if(!std::isfinite(y[i])||e>0.03+0.001*std::abs(ref[i]))return 1;}if(int(std::max_element(y.begin(),y.end())-y.begin())!=ids[prompt+step])return 3;std::cout<<"step="<<step<<" seconds="<<sec<<std::endl;}std::cout<<"mode="<<mode<<" matched_tokens=5 max_abs="<<maxerr<<" cached_decode_tokens_per_second="<<4/total<<" wire_application_bytes="<<bytes<<std::endl;return 0;}
