@@ -749,3 +749,9 @@ PR #49 run 46262465746 success artifact 15311215335. Selected 5+7; predicted pre
 
 ### Stage 6 verified; stage 7 network calibration
 PR #50 all three runs 46262753201/46262753220/46262753233 passed. Main run selected 3+9, 23.4457 tok/s vs hybrid 23.7987/23.7865, RSS max 257576 vs 495440 KiB, five tokens matched, max error 0.000350952. Stage 7 dev/native-network-calibration measures TCP activation frame RTT and effective throughput and feeds phase-specific costs into planner. Loopback only; CI pending. Next fixed stages: N-node scheduling, real LAN replay, large-model acceptance.
+
+
+### 真机高性能 FP32 内核研发（V8.1/V8.2，2026-12-01）
+
+- V8.1 [真机 CI 46598436088](https://github.com/trade3403/gputocup-lab/actions/runs/46598436088) 2/2 通过。PC01 1/4线程1.17905/4.09219 tok/s；PC05 1/12/24线程1.93717/12.6511/11.4483 tok/s。固定Qwen 0.5B FP32，参考5/5，单次测试；原有正式Worker不变。
+- V8.2 [源码 a43b37e](https://github.com/trade3403/gputocup/commit/a43b37e6ea4ddbd23137ded1670ae8dba25c1300) 增加运行时SSE2/AVX严格FP32候选，使用原线程池及多输入行权重复用，暂保留legacy默认；[真机提交](https://github.com/trade3403/gputocup-lab/commit/c4935cf3a1a10ec960feb0ab3bd07e28f81e50d8)，[CI 46599740224](https://github.com/trade3403/gputocup-lab/actions/runs/46599740224) in_progress。PC01/PC05同二进制A/B，PC04旧CPU回退正确性；云端仅编译打包，不重新传输完整模型。性能待验收。
