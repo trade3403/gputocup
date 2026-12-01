@@ -872,3 +872,7 @@ Run 46728373506 passed 1025/1025, max error 0.000308037; warp candidate 8.868136
 
 ## D1.5g selection / D1.5h compact storage
 Run 46740956200 passed 1025/1025 max error 0.000301361; pipeline 8.285146 tok/s and prefill 0.376086s vs accepted 8.315300 and 0.257449s. Retain serial default. D1.5h candidate 999ed2cf478edae475fe0df9835bb36c731c4a78 packs CPU projection matrices only when exactly BF16 representable, expands to FP32 scratch via AVX2 before OpenBLAS. GPU resident FP32 unchanged; mapped source pages and scratch may offset RSS benefit. Workflow b40884f2ed779bc45a6a4f400b16f05c2e6e79f7; https://github.com/trade3403/gputocup-lab/actions/runs/46753318525.
+
+
+## D1 roadmap revision — 1.5B optimization first
+User directs postponing 3B/7B tests; retain verified local F-drive models untouched. Finish D1.5h compact storage; D1.5i persistent-thread fused GEMV; j memory bandwidth/cache/thread placement; k GPU matrix and operator fusion; l compact GPU weights with tiled FP32 expansion; m dynamic CPU/GPU split; n long-context attention/KV; o integrated acceptance. Compare equal FP32 workload, full logits and tokens, warmup + 3 median, RSS/VRAM/prefill/decode; retain fastest passing baseline and separately report memory tradeoffs. No quantization or TF32. Do not start 3B/7B until user authorizes after 1.5B optimization review. New workspace F, existing model unchanged.
