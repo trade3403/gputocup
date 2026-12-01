@@ -1,5 +1,8 @@
 #pragma once
 #include "fp32_fused_decode.hpp"
+#ifdef GPUCPU_RUNTIME_SIMD
+#include "fp32_runtime_simd.hpp"
+#endif
 #include <condition_variable>
 #include <cstdlib>
 #include <exception>
@@ -30,6 +33,9 @@ class StrictFp32Pool {
         const size_t last=first+q+(worker<r);
         if(first==last)return;
         const size_t begin=first*16, end=last==blocks?s.n:last*16;
+#ifdef GPUCPU_RUNTIME_SIMD
+        if(runtime_isa()!=RuntimeIsa::legacy){runtime_strict_slice(s,t.a,t.w,t.c,begin,end);return;}
+#endif
         for(size_t row=0;row<s.m;++row) {
             MatmulShape slice{1,end-begin,s.k};
             if(s.m==1)strict_decode_fused(slice,t.a,t.w+begin*s.k,t.c+begin);
@@ -75,6 +81,9 @@ public:
         std::lock_guard<std::mutex> submit(submit_);
         // Avoid dispatching tiny projections. Multiplication s.n*s.k is validated.
         if(count_==1||s.n<32||s.n*s.k<262144/s.m){
+#ifdef GPUCPU_RUNTIME_SIMD
+            if(runtime_isa()!=RuntimeIsa::legacy){runtime_strict_slice(s,a,w,c,0,s.n);return;}
+#endif
             strict_decode_fused(s,a,w,c);return;
         }
         Task t{s,a,w,c};

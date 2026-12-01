@@ -5,6 +5,9 @@
 using namespace cpu_native;
 int main(){
     try{
+#ifdef GPUCPU_RUNTIME_SIMD
+        std::cout<<"V82_ISA="<<runtime_isa_name()<<std::endl;
+#endif
         std::mt19937 rng(42);
         const MatmulShape cases[]={{1,896,896},{1,1519,897},{5,513,1025},{3,129,2049},{2,17,9},{1,31,7},{1,33,9000},{1,151936,32}};
         for(size_t threads:{1u,2u,4u,8u}){
