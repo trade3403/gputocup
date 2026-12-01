@@ -17,7 +17,7 @@
 | R07 | 五台异构物理机 FP32 模型推理及数值对照 | [真机通过](https://github.com/trade3403/gputocup-lab/actions/runs/46580326525)，Qwen 0.5B FP32 5/5 token，1.35539 tok/s，max_abs=9.91821e-05；手工分片、单次验收 |
 | R08 | 动态资源识别、自动分片与调度 | R08a [通过](https://github.com/trade3403/gputocup-lab/actions/runs/46587854686)，R08b [真机通过](https://github.com/trade3403/gputocup-lab/actions/runs/46588450605)，1/20/1/1/1 层，5/5 token，1.55361 tok/s（单次 +14.63%） |
 | R09 | 单机/三机/五机及局域网重复性能基线 | [R09a通过](https://github.com/trade3403/gputocup-lab/actions/runs/46591432486)、[R09b通过](https://github.com/trade3403/gputocup-lab/actions/runs/46593616965)；FP32 中位数1.17928/1.67084/1.55779 tok/s，三机组合最快 |
-| R10 | 固定真机性能基线、自动回归验收 | [已提交](https://github.com/trade3403/gputocup-lab/commit/23ad0dbd8dac4d82447cd853995a3dabb2fce1c3)；[CI 46595027640](https://github.com/trade3403/gputocup-lab/actions/runs/46595027640) in_progress；最终验收待CI |
+| R10 | 固定真机性能基线、自动回归验收 | [最终验收通过](https://github.com/trade3403/gputocup-lab/actions/runs/46595027640)，4/4 Jobs；FP32 中位数1.17955/1.65124/1.55332 tok/s，全部回归门槛通过；R01–R10 完成 |
 
 ### A4 Windows Worker 接入状态（2026-12-01，尚非真机验收）
 
