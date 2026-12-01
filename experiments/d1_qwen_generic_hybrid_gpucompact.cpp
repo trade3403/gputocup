@@ -1,0 +1,125 @@
+// D1.5c: mapped FP32 CPU prefix and resident CUDA suffix, runtime Qwen dimensions.
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <psapi.h>
+#pragma comment(lib,"psapi.lib")
+#include "d1_model_index.hpp"
+#include "d1_cuda_full.hpp"
+#include <array>
+#include <immintrin.h>
+#include <iomanip>
+#include <chrono>
+#include <cstring>
+using P=uint64_t;using V=std::vector<float>;
+using Clock=std::chrono::steady_clock;
+static double elapsed(Clock::time_point t){return std::chrono::duration<double>(Clock::now()-t).count();}
+struct Mapping{
+ HANDLE file=INVALID_HANDLE_VALUE,map=nullptr;const unsigned char* base=nullptr;
+ Mapping(const std::filesystem::path& p){file=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);if(file==INVALID_HANDLE_VALUE)throw std::runtime_error("model file mapping open");map=CreateFileMappingW(file,nullptr,PAGE_READONLY,0,0,nullptr);if(!map){CloseHandle(file);throw std::runtime_error("model mapping");}base=static_cast<const unsigned char*>(MapViewOfFile(map,FILE_MAP_READ,0,0,0));if(!base){CloseHandle(map);CloseHandle(file);throw std::runtime_error("map view");}}
+ ~Mapping(){if(base)UnmapViewOfFile(base);if(map)CloseHandle(map);if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);}
+ Mapping(const Mapping&)=delete;Mapping& operator=(const Mapping&)=delete;
+};
+struct Blas{
+ HMODULE lib=nullptr;
+ using Gemm=void(*)(int,int,int,int,int,int,float,const float*,int,const float*,int,float,float*,int);
+ using Gemv=void(*)(int,int,int,int,float,const float*,int,const float*,int,float,float*,int);
+ Gemm gemm{};Gemv gemv{};
+ template<class T>T sym(const char*n){auto p=reinterpret_cast<T>(GetProcAddress(lib,n));if(!p)throw std::runtime_error(std::string("BLAS missing ")+n);return p;}
+ Blas(const char*path){auto p=std::filesystem::absolute(path);lib=LoadLibraryExW(p.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);if(!lib)throw std::runtime_error("OpenBLAS load");sym<void(*)(int)>("openblas_set_num_threads")(12);if(sym<int(*)()>("openblas_get_num_threads")()!=12)throw std::runtime_error("BLAS threads");gemm=sym<Gemm>("cblas_sgemm");gemv=sym<Gemv>("cblas_sgemv");std::cout<<"D1_NATIVE_BLAS "<<sym<const char*(*)()>("openblas_get_config")()<<"\n";}
+ ~Blas(){if(lib)FreeLibrary(lib);}
+ V project(const float*w,const V&x,int t,int k,int n){if(x.size()!=size_t(t)*k)throw std::runtime_error("projection shape");V y(size_t(t)*n);if(t==1)gemv(101,111,n,k,1,w,k,x.data(),1,0,y.data(),1);else gemm(101,111,112,t,n,k,1,x.data(),k,w,k,0,y.data(),n);return y;}
+};
+template<class T>struct Layer{T in{},post{},q{},k{},v{},o{},qb{},kb{},vb{},g{},u{},down{};};
+struct CpuLayer{Layer<const float*> w;V K,Vcache;};
+struct GpuLayer{Layer<P> w;P K{},Vcache{};};
+static float dot8(const float* a,const float* b,int n){
+ __m256 x=_mm256_setzero_ps(),y=x;int i=0;
+ for(;i+16<=n;i+=16){x=_mm256_fmadd_ps(_mm256_loadu_ps(a+i),_mm256_loadu_ps(b+i),x);y=_mm256_fmadd_ps(_mm256_loadu_ps(a+i+8),_mm256_loadu_ps(b+i+8),y);}
+ alignas(32) float v[8];_mm256_store_ps(v,_mm256_add_ps(x,y));float sum=0;for(float z:v)sum+=z;for(;i<n;i++)sum+=a[i]*b[i];return sum;
+}
+struct Engine{
+ D1ModelIndex m;Mapping mapping;Blas blas;D1CudaFull gpu;
+ int D,F,L,H,K,A,N,W,split,ctx=4096,batch=128;float eps;
+ std::vector<CpuLayer> cpu;std::vector<GpuLayer> cuda;V rope;
+ const float* emb{};P output{},norm{},angles{},x{},n{},q{},k{},v{},att{},tmp{},g{},u{},logits{};
+ void *kc{}; size_t compact_bytes=0; std::unordered_map<P,bool> compact_weights;
+ void *kr{},*kb{},*ks{},*ka{},*kd{},*kf{};
+ double attention_s=0, cpu_s=0,upload_s=0,gpu_s=0,download_s=0;uint64_t calls=0,activation_bytes=0,logit_bytes=0;
+ const float* ptr(const std::string& key){return reinterpret_cast<const float*>(mapping.base+m.tensors.at(key).offset);}
+ P load(const std::string&key){const auto&t=m.tensors.at(key);bool matrix=key.find("proj.weight")!=std::string::npos||key=="model.embed_tokens.weight"||key=="lm_head.weight";if(!matrix){auto p=gpu.device_alloc(size_t(t.bytes));gpu.upload(p,ptr(key),size_t(t.bytes));return p;}size_t count=t.bytes/4;std::vector<uint16_t> b(count);for(size_t i=0;i<count;i++){uint32_t u;std::memcpy(&u,ptr(key)+i,4);if(u&65535u)throw std::runtime_error("nonexact BF16 weight");b[i]=uint16_t(u>>16);}auto p=gpu.device_alloc(count*2);gpu.upload(p,b.data(),count*2);compact_weights[p]=true;compact_bytes+=count*2;return p;}
+ P buf(size_t count){return gpu.device_alloc(count*4);}
+ template<class T,class Fn>Layer<T> layer(int i,Fn f){auto p="model.layers."+std::to_string(i)+".";return {f(p+"input_layernorm.weight"),f(p+"post_attention_layernorm.weight"),f(p+"self_attn.q_proj.weight"),f(p+"self_attn.k_proj.weight"),f(p+"self_attn.v_proj.weight"),f(p+"self_attn.o_proj.weight"),f(p+"self_attn.q_proj.bias"),f(p+"self_attn.k_proj.bias"),f(p+"self_attn.v_proj.bias"),f(p+"mlp.gate_proj.weight"),f(p+"mlp.up_proj.weight"),f(p+"mlp.down_proj.weight")};}
+ template<class... T>void launch(void*f,unsigned blocks,unsigned threads,T... args){void* a[]={static_cast<void*>(&args)...};gpu.kernel(f,blocks,threads,a);}
+ void project(P w,P in,P out,int t,int k,int n){if(!compact_weights.count(w)){gpu.project(w,in,out,t,k,n);return;}void* args[]={&w,&in,&out,&t,&k,&n};if(gpu.launch(kc,(n+3)/4,t,1,128,1,1,0,nullptr,args,nullptr))throw std::runtime_error("compact launch");}
+ static unsigned grid(int n){return unsigned((n+127)/128);}
+ Engine(const char*idx,const char*model,const char*cubin,const char*openblas,int gl):m(idx,model),mapping(std::filesystem::path(model)),blas(openblas),D(m.D),F(m.Ffn),L(m.L),H(m.H),K(m.K),A(m.A),N(m.V),W(K*A),split(L-gl),eps(float(m.eps)){
+  if(gl<=0||gl>L||m.context<ctx||(A!=64&&A!=128)||D>8192||F>65536)throw std::runtime_error("native split/config");
+  gpu.load_module(cubin);kc=gpu.function("compact_project");kr=gpu.function("rms");kb=gpu.function("bias_rope");ks=gpu.function("kv_store");ka=gpu.function("attention");kd=gpu.function("add");kf=gpu.function("swiglu");
+  emb=ptr("model.embed_tokens.weight");rope.resize(size_t(ctx)*A);
+  for(int r=0;r<ctx;r++)for(int j=0;j<A/2;j++){double z=r/std::pow(m.theta,double(2*j)/A);rope[r*A+j]=float(std::cos(z));rope[r*A+j+A/2]=float(std::sin(z));}
+  for(int i=0;i<split;i++)cpu.push_back({layer<const float*>(i,[&](const std::string&s){return ptr(s);}),V(size_t(ctx)*W),V(size_t(ctx)*W)});
+  for(int i=split;i<L;i++)cuda.push_back({layer<P>(i,[&](const std::string&s){return load(s);}),buf(size_t(ctx)*W),buf(size_t(ctx)*W)});
+  // Keep final projection resident on GPU; tied embedding CPU access stays mapped.
+  output=load(m.tied?"model.embed_tokens.weight":"lm_head.weight");norm=load("model.norm.weight");angles=buf(rope.size());gpu.upload(angles,rope.data(),rope.size()*4);
+  x=buf(size_t(batch)*D);n=buf(size_t(batch)*D);q=buf(size_t(batch)*D);k=buf(size_t(batch)*W);v=buf(size_t(batch)*W);att=buf(size_t(batch)*D);tmp=buf(size_t(batch)*D);g=buf(size_t(batch)*F);u=buf(size_t(batch)*F);logits=buf(N);
+  gpu.synchronize();std::cout<<"D1_GPU_COMPACT_BYTES "<<compact_bytes<<"\n";std::cout<<"D1_NATIVE_LAYOUT cpu_layers="<<split<<" gpu_layers="<<gl<<" output_gpu=1 ctx="<<ctx<<" batch="<<batch<<" head_dim="<<A<<"\n";gpu.full_report();
+ }
+ V rms(const V&z,const float*w,int t){V y(z.size());for(int r=0;r<t;r++){float ss=0;for(int j=0;j<D;j++){float a=z[r*D+j];ss+=a*a;}float a=1.0f/std::sqrt(ss/float(D)+eps);for(int j=0;j<D;j++)y[r*D+j]=z[r*D+j]*a*w[j];}return y;}
+ void bias_rope(V&z,const float*b,int t,int heads,int pos){for(int r=0;r<t;r++)for(int h=0;h<heads;h++)for(int j=0;j<A/2;j++){int i=(r*heads+h)*A+j;float a=z[i]+b[h*A+j],v=z[i+A/2]+b[h*A+j+A/2],c=rope[(pos+r)*A+j],s=rope[(pos+r)*A+j+A/2];z[i]=a*c-v*s;z[i+A/2]=v*c+a*s;}}
+ void add(V&x,const V&y){if(x.size()!=y.size())throw std::runtime_error("residual");for(size_t i=0;i<x.size();i++)x[i]+=y[i];}
+ void cpu_block(V&z,CpuLayer&l,int t,int pos){
+  auto&w=l.w;auto n=rms(z,w.in,t),q=blas.project(w.q,n,t,D,D),k=blas.project(w.k,n,t,D,W),v=blas.project(w.v,n,t,D,W);
+  bias_rope(q,w.qb,t,H,pos);bias_rope(k,w.kb,t,K,pos);
+  for(int i=0;i<t*W;i++){l.K[pos*W+i]=k[i];l.Vcache[pos*W+i]=v[i]+w.vb[i%W];}
+  auto attention_start=Clock::now(); V a(size_t(t)*D),score(pos+t);float scale=1.0f/std::sqrt(float(A));
+  for(int r=0;r<t;r++)for(int h=0;h<H;h++){int kh=h/(H/K),len=pos+r+1;float mx=-3.402823466e38f;const float* qp=q.data()+(r*H+h)*A;
+   for(int j=0;j<len;j++){float s=0;const float* kp=l.K.data()+(j*K+kh)*A;s=dot8(qp,kp,A);score[j]=s*scale;mx=std::max(mx,score[j]);}
+   float den=0;for(int j=0;j<len;j++){score[j]=std::exp(score[j]-mx);den+=score[j];}
+   for(int j=0;j<len;j++)score[j]/=den;
+   for(int d=0;d<A;d+=8){__m256 acc=_mm256_setzero_ps();for(int j=0;j<len;j++)acc=_mm256_fmadd_ps(_mm256_set1_ps(score[j]),_mm256_loadu_ps(l.Vcache.data()+(j*K+kh)*A+d),acc);_mm256_storeu_ps(a.data()+(r*H+h)*A+d,acc);}
+  }
+  attention_s+=elapsed(attention_start); add(z,blas.project(w.o,a,t,D,D));n=rms(z,w.post,t);auto g=blas.project(w.g,n,t,D,F),u=blas.project(w.u,n,t,D,F);for(size_t i=0;i<g.size();i++)g[i]=g[i]/(1.0f+std::exp(-g[i]))*u[i];add(z,blas.project(w.down,g,t,F,D));
+ }
+ V forward(const int*ids,int t,int pos){
+  if(t<1||t>batch||pos<0||pos+t>ctx)throw std::runtime_error("context");
+  auto start=Clock::now();V z(size_t(t)*D);for(int r=0;r<t;r++){if(ids[r]<0||ids[r]>=N)throw std::runtime_error("token");std::copy_n(emb+size_t(ids[r])*D,D,z.data()+r*D);}
+  for(auto&l:cpu)cpu_block(z,l,t,pos);cpu_s+=elapsed(start);
+  start=Clock::now();gpu.upload(x,z.data(),z.size()*4);upload_s+=elapsed(start);activation_bytes+=z.size()*4;
+  start=Clock::now();
+  for(auto&l:cuda){auto&w=l.w;
+   launch(kr,t,128,x,w.in,n,t,D,eps);project(w.q,n,q,t,D,D);project(w.k,n,k,t,D,W);project(w.v,n,v,t,D,W);
+   launch(kb,grid(t*H*A/2),128,q,w.qb,angles,t,H,A,pos);launch(kb,grid(t*K*A/2),128,k,w.kb,angles,t,K,A,pos);
+   launch(ks,grid(t*W),128,k,v,w.vb,l.K,l.Vcache,t,W,pos);launch(ka,t*H,A,q,l.K,l.Vcache,att,t,pos,H,K,A);
+   project(w.o,att,tmp,t,D,D);launch(kd,grid(t*D),128,x,tmp,t*D);
+   launch(kr,t,128,x,w.post,n,t,D,eps);project(w.g,n,g,t,D,F);project(w.u,n,u,t,D,F);launch(kf,grid(t*F),128,g,u,t*F);project(w.down,g,tmp,t,F,D);launch(kd,grid(t*D),128,x,tmp,t*D);
+  }
+  P last=x+size_t(t-1)*D*4;launch(kr,1,128,last,norm,n,1,D,eps);project(output,n,logits,1,D,N);gpu.synchronize();gpu_s+=elapsed(start);
+  start=Clock::now();V y(N);gpu.download(y.data(),logits,y.size()*4);download_s+=elapsed(start);logit_bytes+=y.size()*4;++calls;return y;
+ }
+};
+int main(int argc,char**argv){try{
+ if(argc!=8)throw std::runtime_error("usage: d1-native index model cubin openblas prompt.txt reference.bin gpu_layers");
+ std::cout<<std::unitbuf<<std::setprecision(10);
+ auto load=Clock::now();Engine m(argv[1],argv[2],argv[3],argv[4],std::stoi(argv[7]));std::cout<<"D1_NATIVE_LOAD_S "<<elapsed(load)<<"\n";
+ std::ifstream f(argv[5]);std::vector<int> prompt;int id;while(f>>id)prompt.push_back(id);if(prompt.size()!=32||!f.eof())throw std::runtime_error("prompt fixture");
+ std::map<int,std::vector<double>> rates;std::vector<double> prefills;double overall=0;
+ for(int trial=0;trial<4;trial++){
+  std::ifstream ref(argv[6],std::ios::binary);if(!ref)throw std::runtime_error("CPU reference open");
+  int next=0;double sum=0,prefill=0,err=0;V expected(m.N);
+  for(int step=0;step<=1024;step++){
+   auto start=Clock::now();auto y=m.forward(step?&next:prompt.data(),step?1:32,step?32+step-1:0);double t=elapsed(start);if(step)sum+=t;else prefill=t;
+   int32_t token=-1;if(!ref.read(reinterpret_cast<char*>(&token),4)||!ref.read(reinterpret_cast<char*>(expected.data()),m.N*4))throw std::runtime_error("CPU reference read");
+   for(int i=0;i<m.N;i++){if(!std::isfinite(y[i])||!std::isfinite(expected[i]))throw std::runtime_error("nonfinite logits");err=std::max(err,std::abs(double(y[i])-expected[i]));}
+   next=int(std::max_element(y.begin(),y.end())-y.begin());
+   if(next!=token||err>.001){std::cout<<"D1_NATIVE_MISMATCH trial="<<trial<<" step="<<step<<" max_abs="<<err<<" actual="<<next<<" expected="<<token<<"\n";throw std::runtime_error("CPU reference mismatch");}
+   if(step==256||step==512||step==1024){if(trial)rates[step].push_back(step/sum);std::cout<<"D1_LONG1024_TRIAL mode=native trial="<<trial<<" decode="<<step<<" matched="<<step+1<<" tok_s="<<step/sum<<" prefill_s="<<prefill<<" max_abs="<<err<<"\n";}
+  }
+  if(ref.peek()!=EOF)throw std::runtime_error("reference trailing data");
+  if(trial)prefills.push_back(prefill);overall=std::max(overall,err);
+ }
+ std::sort(prefills.begin(),prefills.end());
+ m.gpu.full_report();PROCESS_MEMORY_COUNTERS pm{};pm.cb=sizeof(pm);if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))std::cout<<"D1_NATIVE_RSS peak_bytes="<<pm.PeakWorkingSetSize<<"\n";
+ std::cout<<"D1_NATIVE_TIMES calls="<<m.calls<<" cpu_prefix_s="<<m.cpu_s<<" cpu_attention_s="<<m.attention_s<<" upload_s="<<m.upload_s<<" gpu_suffix_and_sync_s="<<m.gpu_s<<" download_s="<<m.download_s<<" activation_bytes="<<m.activation_bytes<<" logits_bytes="<<m.logit_bytes<<"\n";
+ for(int d:{256,512,1024}){auto&r=rates[d];if(r.size()!=3)throw std::runtime_error("trial count");std::sort(r.begin(),r.end());std::cout<<"D1_LONG1024_PASS mode=native ctx=4096 prompt=32 decode="<<d<<" matched="<<d+1<<" median_tok_s="<<r[1]<<" median_prefill_s="<<prefills[1]<<" max_abs="<<overall<<"\n";}return 0;
+ }catch(const std::exception&e){std::cerr<<"D1_NATIVE_HYBRID_ERROR "<<e.what()<<"\n";return 1;}}
