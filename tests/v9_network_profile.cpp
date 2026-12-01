@@ -93,25 +93,25 @@ double seconds(Clock::time_point t){return std::chrono::duration<double>(Clock::
 double med(std::vector<double> v){std::sort(v.begin(),v.end());return v[v.size()/2];}
 std::vector<char> payload(size_t n){std::vector<char> v(n);for(size_t i=0;i<n;++i)v[i]=char((i*31+7)%251);return v;}
 int serve(){
-    auto small=payload(SMALL),big=payload(BIG);std::vector<char> rx(BIG);
+    auto ping_payload=payload(SMALL),bulk_payload=payload(BIG);std::vector<char> rx(BIG);
     Sock listener=listen_local(PORT);std::cout<<"V91_NET_READY"<<std::endl;
     sockaddr_in peer{};socklen_t len=sizeof(peer);Sock fd=accept(listener,reinterpret_cast<sockaddr*>(&peer),&len);close_socket(listener);
     if(fd==bad||peer.sin_addr.s_addr!=htonl(INADDR_LOOPBACK))throw std::runtime_error("peer");timeout(fd);
-    for(int i=0;i<PINGS;++i){transfer(fd,rx.data(),SMALL,false);if(!std::equal(small.begin(),small.end(),rx.begin()))throw std::runtime_error("ping parity");transfer(fd,rx.data(),SMALL,true);}
-    for(int i=0;i<REPS;++i){transfer(fd,rx.data(),BIG,false);if(rx!=big)throw std::runtime_error("upload parity");put(fd,uint32_t(i));if(get(fd)!=uint32_t(i))throw std::runtime_error("download request");transfer(fd,big.data(),BIG,true);if(get(fd)!=uint32_t(i))throw std::runtime_error("download ack");}
+    for(int i=0;i<PINGS;++i){transfer(fd,rx.data(),SMALL,false);if(!std::equal(ping_payload.begin(),ping_payload.end(),rx.begin()))throw std::runtime_error("ping parity");transfer(fd,rx.data(),SMALL,true);}
+    for(int i=0;i<REPS;++i){transfer(fd,rx.data(),BIG,false);if(rx!=bulk_payload)throw std::runtime_error("upload parity");put(fd,uint32_t(i));if(get(fd)!=uint32_t(i))throw std::runtime_error("download request");transfer(fd,bulk_payload.data(),BIG,true);if(get(fd)!=uint32_t(i))throw std::runtime_error("download ack");}
     close_socket(fd);std::cout<<"V91_NET_SERVER_PASS"<<std::endl;return 0;
 }
 int client(){
-    auto small=payload(SMALL),big=payload(BIG);std::vector<char> rx(BIG);auto fd=dial(PORT);
+    auto ping_payload=payload(SMALL),bulk_payload=payload(BIG);std::vector<char> rx(BIG);auto fd=dial(PORT);
     std::vector<double> rtt,up,down;
     for(int i=0;i<PINGS;++i){
-        auto t=Clock::now();transfer(fd,small.data(),SMALL,true);transfer(fd,rx.data(),SMALL,false);
-        rtt.push_back(seconds(t)*1000);if(!std::equal(small.begin(),small.end(),rx.begin()))throw std::runtime_error("ping parity");
+        auto t=Clock::now();transfer(fd,ping_payload.data(),SMALL,true);transfer(fd,rx.data(),SMALL,false);
+        rtt.push_back(seconds(t)*1000);if(!std::equal(ping_payload.begin(),ping_payload.end(),rx.begin()))throw std::runtime_error("ping parity");
     }
     for(int i=0;i<REPS;++i){
-        auto t=Clock::now();transfer(fd,big.data(),BIG,true);if(get(fd)!=uint32_t(i))throw std::runtime_error("upload ack");up.push_back(BIG*8.0/seconds(t)/1e6);
+        auto t=Clock::now();transfer(fd,bulk_payload.data(),BIG,true);if(get(fd)!=uint32_t(i))throw std::runtime_error("upload ack");up.push_back(BIG*8.0/seconds(t)/1e6);
         t=Clock::now();put(fd,uint32_t(i));transfer(fd,rx.data(),BIG,false);down.push_back(BIG*8.0/seconds(t)/1e6);
-        if(rx!=big)throw std::runtime_error("download parity");put(fd,uint32_t(i));
+        if(rx!=bulk_payload)throw std::runtime_error("download parity");put(fd,uint32_t(i));
     }
     close_socket(fd);std::sort(rtt.begin(),rtt.end());
     std::cout<<std::setprecision(10)<<"V91_NET_RESULT rtt_ms="<<med(rtt)<<" p95_ms="<<rtt[94]<<" remote_to_pc01_mbps="<<med(up)<<" pc01_to_remote_mbps="<<med(down)<<" ping_bytes="<<SMALL<<" bulk_bytes="<<BIG<<std::endl;
