@@ -54,6 +54,18 @@ struct Engine{
  void project(P w,P in,P out,int t,int k,int n){if(!compact_weights.count(w)){gpu.project(w,in,out,t,k,n);return;}void* args[]={&w,&in,&out,&t,&k,&n};if(gpu.launch(kc,(n+3)/4,t,1,128,1,1,0,nullptr,args,nullptr))throw std::runtime_error("compact launch");}
  static unsigned grid(int n){return unsigned((n+127)/128);}
  Engine(const char*idx,const char*model,const char*cubin,const char*openblas,int gl):m(idx,model),mapping(std::filesystem::path(model)),blas(openblas),D(m.D),F(m.Ffn),L(m.L),H(m.H),K(m.K),A(m.A),N(m.V),W(K*A),split(L-gl),eps(float(m.eps)){
+  if(gl==0){
+   size_t free=0,total=0; using Info=int(WINAPI*)(size_t*,size_t*);
+   auto info=reinterpret_cast<Info>(GetProcAddress(GetModuleHandleW(L"nvcuda.dll"),"cuMemGetInfo_v2"));
+   if(!info||info(&free,&total))throw std::runtime_error("auto split memory query");
+   const size_t reserve=512ull*1024*1024;
+   auto bytes=[&](const std::string& key)->size_t{const auto&t=m.tensors.at(key);return size_t(t.bytes)/(key.find("proj.weight")!=std::string::npos||key=="model.embed_tokens.weight"||key=="lm_head.weight"?2:1);};
+   size_t need=bytes(m.tied?"model.embed_tokens.weight":"lm_head.weight")+bytes("model.norm.weight")+4ull*(size_t(ctx)*A+size_t(batch)*(5ull*D+2ull*W+2ull*F)+N);
+   const size_t budget=free>reserve?free-reserve:0;
+   for(int i=L-1;i>=0;--i){size_t cost=8ull*ctx*W;layer<size_t>(i,[&](const std::string&key){cost+=bytes(key);return size_t(0);});if(need>budget||cost>budget-need)break;need+=cost;++gl;}
+   if(gl==0)throw std::runtime_error("auto split insufficient GPU budget");
+   split=L-gl;std::cout<<"D1_AUTO_SPLIT free_bytes="<<free<<" reserve_bytes="<<reserve<<" estimated_bytes="<<need<<" gpu_layers="<<gl<<"\\n";
+  }
   if(gl<=0||gl>L||m.context<ctx||(A!=64&&A!=128)||D>8192||F>65536)throw std::runtime_error("native split/config");
   gpu.load_module(cubin);kc=gpu.function("compact_project");kr=gpu.function("rms");kb=gpu.function("bias_rope");ks=gpu.function("kv_store");ka=gpu.function("attention");kd=gpu.function("add");kf=gpu.function("swiglu");
   emb=ptr("model.embed_tokens.weight");rope.resize(size_t(ctx)*A);
