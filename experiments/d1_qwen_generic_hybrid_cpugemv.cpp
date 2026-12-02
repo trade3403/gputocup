@@ -57,8 +57,7 @@ struct Blas{
  double projection_s=0;
  struct Task {const float* w;float* y;int k,n;};
  void fused(const V& x,std::initializer_list<Task> tasks){
-  int total=0;for(auto a:tasks)total+=a.n;
-  auto run=[&](int tid){int lo=total*tid/12,hi=total*(tid+1)/12,base=0;for(auto a:tasks){for(int i=std::max(0,lo-base);i<std::min(a.n,hi-base);++i)a.y[i]=dot8(a.w+size_t(i)*a.k,x.data(),a.k);base+=a.n;}};
+  auto run=[&](int tid){for(auto a:tasks){const int lo=a.n*tid/12,hi=a.n*(tid+1)/12;for(int i=lo;i<hi;++i)a.y[i]=dot8(a.w+size_t(i)*a.k,x.data(),a.k);}};
   pool.execute(run);
  }
 
