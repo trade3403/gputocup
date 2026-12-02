@@ -22,7 +22,16 @@ extern "C" __global__ void attention(const float* q,const float* K,const float* 
  int group=blockIdx.x,r=group/heads,h=group%heads,lane=threadIdx.x,kh=h/(heads/kvheads),n=pos+r+1;
  __shared__ float score[4096]; int warp=lane/32, wlane=lane%32, nw=a/32;
  for(int j=warp;j<n;j+=nw){float s=0;for(int d=wlane;d<a;d+=32)s+=q[(r*heads+h)*a+d]*K[(j*kvheads+kh)*a+d];for(int d=16;d;d>>=1)s+=__shfl_down_sync(0xffffffff,s,d);if(!wlane)score[j]=s/sqrtf(float(a));}
- __syncthreads();if(!lane){float mx=-3.402823466e38f;for(int j=0;j<n;j++)mx=fmaxf(mx,score[j]);float den=0;for(int j=0;j<n;j++){score[j]=expf(score[j]-mx);den+=score[j];}for(int j=0;j<n;j++)score[j]/=den;}
+ __syncthreads();
+ __shared__ float reduce[128];
+ float mx=-3.402823466e38f;for(int j=lane;j<n;j+=a)mx=fmaxf(mx,score[j]);
+ reduce[lane]=mx;__syncthreads();
+ for(int k=a/2;k;k>>=1){if(lane<k)reduce[lane]=fmaxf(reduce[lane],reduce[lane+k]);__syncthreads();}
+ mx=reduce[0];__syncthreads();
+ float den=0;for(int j=lane;j<n;j+=a){float e=expf(score[j]-mx);score[j]=e;den+=e;}
+ reduce[lane]=den;__syncthreads();
+ for(int k=a/2;k;k>>=1){if(lane<k)reduce[lane]+=reduce[lane+k];__syncthreads();}
+ den=reduce[0];for(int j=lane;j<n;j+=a)score[j]/=den;
  __syncthreads();float z=0;for(int j=0;j<n;j++)z+=score[j]*V[(j*kvheads+kh)*a+lane];out[(r*heads+h)*a+lane]=z;
 }
 extern "C" __global__ void add(float* x,const float* y,int n){int i=blockIdx.x*blockDim.x+threadIdx.x;if(i<n)x[i]+=y[i];}
