@@ -12,6 +12,10 @@
 #include <chrono>
 #include <cstring>
 #include <cstdlib>
+#include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <functional>
 using P=uint64_t;using V=std::vector<float>;
 using Clock=std::chrono::steady_clock;
 static double elapsed(Clock::time_point t){return std::chrono::duration<double>(Clock::now()-t).count();}
@@ -21,7 +25,34 @@ struct Mapping{
  ~Mapping(){if(base)UnmapViewOfFile(base);if(map)CloseHandle(map);if(file!=INVALID_HANDLE_VALUE)CloseHandle(file);}
  Mapping(const Mapping&)=delete;Mapping& operator=(const Mapping&)=delete;
 };
+// D2.3 persistent row workers; exact BF16 expansion in AVX2 registers.
+struct RowPool {
+ std::mutex mu; std::condition_variable ready,done; std::vector<std::thread> workers;
+ std::function<void(int)> task; unsigned epoch=0,remaining=0; bool stop=false;
+ explicit RowPool(int count){try{for(int i=0;i<count;i++)workers.emplace_back([this,i]{
+ unsigned seen=0;std::unique_lock<std::mutex> lock(mu);
+ for(;;){ready.wait(lock,[&]{return stop||epoch!=seen;});if(stop)return;seen=epoch;
+ lock.unlock();task(i);lock.lock();if(--remaining==0)done.notify_one();}
+ });}catch(...){shutdown();throw;}}
+ void shutdown(){{std::lock_guard<std::mutex> lock(mu);stop=true;}ready.notify_all();for(auto& t:workers)if(t.joinable())t.join();}
+ ~RowPool(){shutdown();}
+ void run(std::function<void(int)> f){std::unique_lock<std::mutex> lock(mu);task=std::move(f);remaining=unsigned(workers.size());++epoch;ready.notify_all();done.wait(lock,[&]{return remaining==0;});}
+};
+static float compact_dot(const uint16_t* w,const float* x,int k){
+ __m256 a=_mm256_setzero_ps(),b=a;int j=0;
+ for(;j+16<=k;j+=16){
+ if(j+128<k)_mm_prefetch(reinterpret_cast<const char*>(w+j+128),_MM_HINT_T0);
+ auto lo=_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(w+j))),16));
+ auto hi=_mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(w+j+8))),16));
+ a=_mm256_fmadd_ps(lo,_mm256_loadu_ps(x+j),a);b=_mm256_fmadd_ps(hi,_mm256_loadu_ps(x+j+8),b);}
+ alignas(32) float v[8];_mm256_store_ps(v,_mm256_add_ps(a,b));float sum=0;for(float z:v)sum+=z;
+ for(;j<k;j++){uint32_t bits=uint32_t(w[j])<<16;float f;std::memcpy(&f,&bits,4);sum+=f*x[j];}return sum;
+}
 struct Blas{
+ RowPool pool{12}; std::unordered_map<const float*,std::vector<uint16_t>> compact;
+ size_t compact_cpu_bytes=0;
+ void pack(const float* w,size_t count){if(compact.count(w))return;std::vector<uint16_t> b(count);for(size_t i=0;i<count;i++){uint32_t bits;std::memcpy(&bits,w+i,4);if(bits&65535u)throw std::runtime_error("CPU weight not exact BF16");b[i]=uint16_t(bits>>16);}compact_cpu_bytes+=count*2;compact.emplace(w,std::move(b));}
+
  HMODULE lib=nullptr;
  using Gemm=void(*)(int,int,int,int,int,int,float,const float*,int,const float*,int,float,float*,int);
  using Gemv=void(*)(int,int,int,int,float,const float*,int,const float*,int,float,float*,int);
@@ -29,7 +60,7 @@ struct Blas{
  template<class T>T sym(const char*n){auto p=reinterpret_cast<T>(GetProcAddress(lib,n));if(!p)throw std::runtime_error(std::string("BLAS missing ")+n);return p;}
  Blas(const char*path){auto p=std::filesystem::absolute(path);lib=LoadLibraryExW(p.c_str(),nullptr,LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);if(!lib)throw std::runtime_error("OpenBLAS load");sym<void(*)(int)>("openblas_set_num_threads")(12);if(sym<int(*)()>("openblas_get_num_threads")()!=12)throw std::runtime_error("BLAS threads");gemm=sym<Gemm>("cblas_sgemm");gemv=sym<Gemv>("cblas_sgemv");std::cout<<"D1_NATIVE_BLAS "<<sym<const char*(*)()>("openblas_get_config")()<<"\n";}
  ~Blas(){if(lib)FreeLibrary(lib);}
- V project(const float*w,const V&x,int t,int k,int n){if(x.size()!=size_t(t)*k)throw std::runtime_error("projection shape");V y(size_t(t)*n);if(t==1)gemv(101,111,n,k,1,w,k,x.data(),1,0,y.data(),1);else gemm(101,111,112,t,n,k,1,x.data(),k,w,k,0,y.data(),n);return y;}
+ V project(const float*w,const V&x,int t,int k,int n){if(x.size()!=size_t(t)*k)throw std::runtime_error("projection shape");V y(size_t(t)*n);auto it=compact.find(w);if(it!=compact.end()){const auto* p=it->second.data();if(it->second.size()!=size_t(k)*n)throw std::runtime_error("compact CPU shape");pool.run([&](int worker){for(int row=n*worker/12;row<n*(worker+1)/12;row++)for(int token=0;token<t;token++)y[size_t(token)*n+row]=compact_dot(p+size_t(row)*k,x.data()+size_t(token)*k,k);});return y;}if(t==1)gemv(101,111,n,k,1,w,k,x.data(),1,0,y.data(),1);else gemm(101,111,112,t,n,k,1,x.data(),k,w,k,0,y.data(),n);return y;}
 };
 template<class T>struct Layer{T in{},post{},q{},k{},v{},o{},qb{},kb{},vb{},g{},u{},down{};};
 struct CpuLayer{Layer<const float*> w;V K,Vcache;};
@@ -41,7 +72,7 @@ static float dot8(const float* a,const float* b,int n){
 }
 struct Engine{
  D1ModelIndex m;Mapping mapping;Blas blas;D1CudaFull gpu;
- int D,F,L,H,K,A,N,W,split,ctx=1056,batch=32;float eps;
+ int D,F,L,H,K,A,N,W,split,ctx=4096,batch=32;float eps;
  std::vector<CpuLayer> cpu;std::vector<GpuLayer> cuda;V rope;
  const float* emb{};P output{},norm{},angles{},x{},n{},q{},k{},v{},att{},tmp{},g{},u{},logits{};
  void *kc{}; size_t compact_bytes=0; std::unordered_map<P,bool> compact_weights;
@@ -55,7 +86,7 @@ struct Engine{
  void project(P w,P in,P out,int t,int k,int n){if(!compact_weights.count(w)){gpu.project(w,in,out,t,k,n);return;}void* args[]={&w,&in,&out,&t,&k,&n};if(gpu.launch(kc,(n+3)/4,t,1,128,1,1,0,nullptr,args,nullptr))throw std::runtime_error("compact launch");}
  static unsigned grid(int n){return unsigned((n+127)/128);}
  Engine(const char*idx,const char*model,const char*cubin,const char*openblas,int gl):m(idx,model),mapping(std::filesystem::path(model)),blas(openblas),D(m.D),F(m.Ffn),L(m.L),H(m.H),K(m.K),A(m.A),N(m.V),W(K*A),split(L-gl),eps(float(m.eps)){
-  // D2.2: allocate only the actual 32+1024 benchmark context and prompt batch.
+  // D2.3: restore full context; CPU compact matrices reduce weight traffic.
   if(gl==0){
    size_t free=0,total=0; using Info=int(WINAPI*)(size_t*,size_t*);
    auto info=reinterpret_cast<Info>(GetProcAddress(GetModuleHandleW(L"nvcuda.dll"),"cuMemGetInfo_v2"));
@@ -75,12 +106,12 @@ struct Engine{
   gpu.load_module(cubin);kc=gpu.function("compact_project");kr=gpu.function("rms");kb=gpu.function("bias_rope");ks=gpu.function("kv_store");ka=gpu.function("attention");kd=gpu.function("add");kf=gpu.function("swiglu");
   emb=ptr("model.embed_tokens.weight");rope.resize(size_t(ctx)*A);
   for(int r=0;r<ctx;r++)for(int j=0;j<A/2;j++){double z=r/std::pow(m.theta,double(2*j)/A);rope[r*A+j]=float(std::cos(z));rope[r*A+j+A/2]=float(std::sin(z));}
-  for(int i=0;i<split;i++)cpu.push_back({layer<const float*>(i,[&](const std::string&s){return ptr(s);}),V(size_t(ctx)*W),V(size_t(ctx)*W)});
+  for(int i=0;i<split;i++)cpu.push_back({layer<const float*>(i,[&](const std::string&s){auto p=ptr(s);if(s.find("proj.weight")!=std::string::npos)blas.pack(p,m.tensors.at(s).bytes/4);return p;}),V(size_t(ctx)*W),V(size_t(ctx)*W)});
   for(int i=split;i<L;i++)cuda.push_back({layer<P>(i,[&](const std::string&s){return load(s);}),buf(size_t(ctx)*W),buf(size_t(ctx)*W)});
   // Keep final projection resident on GPU; tied embedding CPU access stays mapped.
   output=load(m.tied?"model.embed_tokens.weight":"lm_head.weight");norm=load("model.norm.weight");angles=buf(rope.size());gpu.upload(angles,rope.data(),rope.size()*4);
   x=buf(size_t(batch)*D);n=buf(size_t(batch)*D);q=buf(size_t(batch)*D);k=buf(size_t(batch)*W);v=buf(size_t(batch)*W);att=buf(size_t(batch)*D);tmp=buf(size_t(batch)*D);g=buf(size_t(batch)*F);u=buf(size_t(batch)*F);logits=buf(N);
-  gpu.synchronize();std::cout<<"D1_GPU_COMPACT_BYTES "<<compact_bytes<<"\n";std::cout<<"D1_NATIVE_LAYOUT cpu_layers="<<split<<" gpu_layers="<<gl<<" output_gpu=1 ctx="<<ctx<<" batch="<<batch<<" head_dim="<<A<<"\n";gpu.full_report();
+  gpu.synchronize();std::cout<<"D2_CPU_COMPACT_BYTES "<<blas.compact_cpu_bytes<<"\\n";std::cout<<"D1_GPU_COMPACT_BYTES "<<compact_bytes<<"\n";std::cout<<"D1_NATIVE_LAYOUT cpu_layers="<<split<<" gpu_layers="<<gl<<" output_gpu=1 ctx="<<ctx<<" batch="<<batch<<" head_dim="<<A<<"\n";gpu.full_report();
  }
  V rms(const V&z,const float*w,int t){V y(z.size());for(int r=0;r<t;r++){float ss=0;for(int j=0;j<D;j++){float a=z[r*D+j];ss+=a*a;}float a=1.0f/std::sqrt(ss/float(D)+eps);for(int j=0;j<D;j++)y[r*D+j]=z[r*D+j]*a*w[j];}return y;}
  void bias_rope(V&z,const float*b,int t,int heads,int pos){for(int r=0;r<t;r++)for(int h=0;h<heads;h++)for(int j=0;j<A/2;j++){int i=(r*heads+h)*A+j;float a=z[i]+b[h*A+j],v=z[i+A/2]+b[h*A+j+A/2],c=rope[(pos+r)*A+j],s=rope[(pos+r)*A+j+A/2];z[i]=a*c-v*s;z[i+A/2]=v*c+a*s;}}
