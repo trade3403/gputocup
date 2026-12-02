@@ -41,7 +41,7 @@ static float dot8(const float* a,const float* b,int n){
 }
 struct Engine{
  D1ModelIndex m;Mapping mapping;Blas blas;D1CudaFull gpu;
- int D,F,L,H,K,A,N,W,split,ctx=4096,batch=128;float eps;
+ int D,F,L,H,K,A,N,W,split,ctx=1056,batch=32;float eps;
  std::vector<CpuLayer> cpu;std::vector<GpuLayer> cuda;V rope;
  const float* emb{};P output{},norm{},angles{},x{},n{},q{},k{},v{},att{},tmp{},g{},u{},logits{};
  void *kc{}; size_t compact_bytes=0; std::unordered_map<P,bool> compact_weights;
@@ -55,6 +55,7 @@ struct Engine{
  void project(P w,P in,P out,int t,int k,int n){if(!compact_weights.count(w)){gpu.project(w,in,out,t,k,n);return;}void* args[]={&w,&in,&out,&t,&k,&n};if(gpu.launch(kc,(n+3)/4,t,1,128,1,1,0,nullptr,args,nullptr))throw std::runtime_error("compact launch");}
  static unsigned grid(int n){return unsigned((n+127)/128);}
  Engine(const char*idx,const char*model,const char*cubin,const char*openblas,int gl):m(idx,model),mapping(std::filesystem::path(model)),blas(openblas),D(m.D),F(m.Ffn),L(m.L),H(m.H),K(m.K),A(m.A),N(m.V),W(K*A),split(L-gl),eps(float(m.eps)){
+  // D2.2: allocate only the actual 32+1024 benchmark context and prompt batch.
   if(gl==0){
    size_t free=0,total=0; using Info=int(WINAPI*)(size_t*,size_t*);
    auto info=reinterpret_cast<Info>(GetProcAddress(GetModuleHandleW(L"nvcuda.dll"),"cuMemGetInfo_v2"));
@@ -137,5 +138,5 @@ int main(int argc,char**argv){try{
  std::sort(prefills.begin(),prefills.end());
  m.gpu.full_report();PROCESS_MEMORY_COUNTERS pm{};pm.cb=sizeof(pm);if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))std::cout<<"D1_NATIVE_RSS peak_bytes="<<pm.PeakWorkingSetSize<<"\n";
  std::cout<<"D1_NATIVE_TIMES calls="<<m.calls<<" cpu_prefix_s="<<m.cpu_s<<" cpu_attention_s="<<m.attention_s<<" upload_s="<<m.upload_s<<" gpu_suffix_and_sync_s="<<m.gpu_s<<" download_s="<<m.download_s<<" activation_bytes="<<m.activation_bytes<<" logits_bytes="<<m.logit_bytes<<"\n";
- for(int d:{256,512,1024}){auto&r=rates[d];if(r.size()!=3)throw std::runtime_error("trial count");std::sort(r.begin(),r.end());std::cout<<"D1_LONG1024_PASS mode=native ctx=4096 prompt=32 decode="<<d<<" matched="<<d+1<<" median_tok_s="<<r[1]<<" median_prefill_s="<<prefills[1]<<" max_abs="<<overall<<"\n";}return 0;
+ for(int d:{256,512,1024}){auto&r=rates[d];if(r.size()!=3)throw std::runtime_error("trial count");std::sort(r.begin(),r.end());std::cout<<"D1_LONG1024_PASS mode=native ctx="<<m.ctx<<" prompt=32 decode="<<d<<" matched="<<d+1<<" median_tok_s="<<r[1]<<" median_prefill_s="<<prefills[1]<<" max_abs="<<overall<<"\n";}return 0;
  }catch(const std::exception&e){std::cerr<<"D1_NATIVE_HYBRID_ERROR "<<e.what()<<"\n";return 1;}}
