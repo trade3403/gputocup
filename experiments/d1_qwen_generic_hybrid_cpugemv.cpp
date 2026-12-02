@@ -9,6 +9,9 @@
 #include <array>
 #include <immintrin.h>
 #include <thread>
+#include <mutex>
+#include <condition_variable>
+#include <functional>
 #include <cstdlib>
 #include <iomanip>
 #include <chrono>
@@ -27,14 +30,36 @@ static float dot8(const float* a,const float* b,int n){
  for(;i+16<=n;i+=16){x=_mm256_fmadd_ps(_mm256_loadu_ps(a+i),_mm256_loadu_ps(b+i),x);y=_mm256_fmadd_ps(_mm256_loadu_ps(a+i+8),_mm256_loadu_ps(b+i+8),y);}
  alignas(32) float v[8];_mm256_store_ps(v,_mm256_add_ps(x,y));float sum=0;for(float z:v)sum+=z;for(;i<n;i++)sum+=a[i]*b[i];return sum;
 }
+class GemvPool {
+ std::mutex mu; std::condition_variable ready,done;
+ std::vector<std::thread> workers; std::function<void(int)> job;
+ unsigned generation=0; int pending=0; bool stop=false;
+ void worker(int id){
+  unsigned seen=0; std::unique_lock<std::mutex> lock(mu);
+  for(;;){ready.wait(lock,[&]{return stop||generation!=seen;});if(stop)return;
+   seen=generation; lock.unlock();job(id);lock.lock();if(--pending==0)done.notify_one();}
+ }
+ void shutdown(){ {std::lock_guard<std::mutex> lock(mu);stop=true;}ready.notify_all();for(auto& w:workers)if(w.joinable())w.join();}
+public:
+ GemvPool(){try{for(int i=1;i<12;i++)workers.emplace_back([this,i]{worker(i);});}catch(...){shutdown();throw;}}
+ ~GemvPool(){shutdown();}
+ GemvPool(const GemvPool&)=delete;GemvPool& operator=(const GemvPool&)=delete;
+ // Single submitting inference thread; all tasks finish before borrowed buffers expire.
+ void execute(const std::function<void(int)>& fn){
+  {std::lock_guard<std::mutex> lock(mu);job=fn;pending=11;++generation;}
+  ready.notify_all();fn(0);
+  std::unique_lock<std::mutex> lock(mu);done.wait(lock,[&]{return pending==0;});job=nullptr;
+ }
+};
 struct Blas{
+ GemvPool pool;
  bool native=std::getenv("D1_NATIVE_GEMV")!=nullptr;
  double projection_s=0;
  struct Task {const float* w;float* y;int k,n;};
  void fused(const V& x,std::initializer_list<Task> tasks){
   int total=0;for(auto a:tasks)total+=a.n;
   auto run=[&](int tid){int lo=total*tid/12,hi=total*(tid+1)/12,base=0;for(auto a:tasks){for(int i=std::max(0,lo-base);i<std::min(a.n,hi-base);++i)a.y[i]=dot8(a.w+size_t(i)*a.k,x.data(),a.k);base+=a.n;}};
-  std::vector<std::thread> workers;for(int i=1;i<12;i++)workers.emplace_back(run,i);run(0);for(auto& w:workers)w.join();
+  pool.execute(run);
  }
 
  HMODULE lib=nullptr;
