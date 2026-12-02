@@ -11,6 +11,7 @@
 #include <iomanip>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
 using P=uint64_t;using V=std::vector<float>;
 using Clock=std::chrono::steady_clock;
 static double elapsed(Clock::time_point t){return std::chrono::duration<double>(Clock::now()-t).count();}
@@ -61,7 +62,10 @@ struct Engine{
    const size_t reserve=512ull*1024*1024;
    auto bytes=[&](const std::string& key)->size_t{const auto&t=m.tensors.at(key);return size_t(t.bytes)/(key.find("proj.weight")!=std::string::npos||key=="model.embed_tokens.weight"||key=="lm_head.weight"?2:1);};
    size_t need=bytes(m.tied?"model.embed_tokens.weight":"lm_head.weight")+bytes("model.norm.weight")+4ull*(size_t(ctx)*A+size_t(batch)*(5ull*D+2ull*W+2ull*F)+N);
-   const size_t budget=free>reserve?free-reserve:0;
+   size_t budget=free>reserve?free-reserve:0;
+   char cap[32]{};DWORD caplen=GetEnvironmentVariableA("D1_GPU_BUDGET_MIB",cap,sizeof(cap));
+   if(caplen){if(caplen>=sizeof(cap)||std::string(cap).find_first_not_of("0123456789")!=std::string::npos)throw std::runtime_error("invalid GPU budget");auto mib=std::stoull(cap);if(!mib||mib>1048576)throw std::runtime_error("GPU budget range");budget=std::min(budget,size_t(mib)*1024*1024);}
+   std::cout<<"D1_AUTO_BUDGET bytes="<<budget<<"\n";
    for(int i=L-1;i>=0;--i){size_t cost=8ull*ctx*W;layer<size_t>(i,[&](const std::string&key){cost+=bytes(key);return size_t(0);});if(need>budget||cost>budget-need)break;need+=cost;++gl;}
    if(gl==0)throw std::runtime_error("auto split insufficient GPU budget");
    split=L-gl;std::cout<<"D1_AUTO_SPLIT free_bytes="<<free<<" reserve_bytes="<<reserve<<" estimated_bytes="<<need<<" gpu_layers="<<gl<<"\\n";
