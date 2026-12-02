@@ -795,3 +795,7 @@ D1.5k [run 46770454278](https://github.com/trade3403/gputocup-lab/actions/runs/4
 
 ## D1.5i acceptance / D1.5j candidate
 Run 46776907068 passed 2/2: native 9.481951576/9.127322603/8.777770234 tok/s at 256/512/1024, prefill .2698056s, max logits error .0003042221069, 1025/1025, RSS 8221118464 bytes. CPU prefix 306.2685036s, projection 276.6129237s, attention 24.6443975s. Select persistent pool as mixed-placement baseline, +5.56% over AVX2+OpenBLAS 8.315300; full GPU baseline remains 67.64786101. D1.5j source b1d27a0dd831d74397419ae081c60d7bf3e6a554 changes fused GEMV to matrix-local contiguous row partitions per thread; no affinity or BF16 expansion yet. Workflow 8d27459dc8a5502bb967fe48f40ca78506fc32f5; run 46782845620 in_progress. No performance claim until measured. No 3B/7B.
+
+
+## D1.5j selection / D1.5m candidate
+46782845620 passed 2/2; native 9.487264004/9.124634921/8.772298268 tok/s, prefill .2662677s, max error .0003042221069. No demonstrated decode improvement; retain D1.5i 8.777770234 and D1.5k 67.64786101. D1.5m source d4a8d87bf5df6c5251c839583ead28839994a787 selects contiguous compact GPU suffix at startup from live CUDA free memory, exact tensor sizes, FP32 KV/workspace and 512MiB reserve; explicit layer override preserved. Workflow d4e17da24c91b6ad3fc7e84f6857da2220b7e3bd; run 46788646795 queued. First acceptance expects all 28 layers on PC05, does not validate reduced VRAM or live migration; CPU fallback uses existing OpenBLAS path. No 3B/7B.
